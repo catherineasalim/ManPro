@@ -1,6 +1,7 @@
 from app.schemas.models import ROIRequest
 from app.services.alarm_service import build_notifications
 from app.services.data_store import DataBundle
+from app.core.roi_defaults import SCENARIOS
 from app.services.roi_service import calculate, calculate_roi
 
 
@@ -30,8 +31,34 @@ def test_roi_request_returns_three_scenarios_and_sensitivity():
     assert result.detection_basis["official_recall"] == 1.0
     assert result.sensitivity
     assert result.break_even
+    downtime_sensitivity = next(item for item in result.sensitivity if item.parameter == "biaya_downtime_per_jam")
+    assert downtime_sensitivity.low_assumption == SCENARIOS["Batas rendah"]["biaya_downtime_per_jam"]
+    assert downtime_sensitivity.high_assumption == SCENARIOS["Batas tinggi"]["biaya_downtime_per_jam"]
+    low_costs = dict(result.selected.costs)
+    low_costs["biaya_downtime_per_jam"] = downtime_sensitivity.low_assumption
+    assert downtime_sensitivity.low_savings_vs_reactive == calculate(low_costs)["savings_reactive"]
+    assert downtime_sensitivity.low_savings_vs_preventive == calculate(low_costs)["savings_preventive"]
+    high_costs = dict(result.selected.costs)
+    high_costs["biaya_downtime_per_jam"] = downtime_sensitivity.high_assumption
+    assert downtime_sensitivity.high_savings_vs_reactive == calculate(high_costs)["savings_reactive"]
+    assert downtime_sensitivity.high_savings_vs_preventive == calculate(high_costs)["savings_preventive"]
     system_cost_break_even = next(item for item in result.break_even if item["parameter"] == "biaya_sistem")
     assert system_cost_break_even["titik_impas"] > result.selected.costs["biaya_sistem"]
+
+
+def test_roi_api_exposes_low_high_savings_for_both_comparisons():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    response = TestClient(app).post("/api/roi/calculate", json={"scenario": "Dasar"})
+    assert response.status_code == 200
+    item = next(row for row in response.json()["sensitivity"] if row["parameter"] == "biaya_downtime_per_jam")
+    assert item["low_savings_vs_reactive"] is not None
+    assert item["high_savings_vs_reactive"] is not None
+    assert item["low_savings_vs_preventive"] is not None
+    assert item["high_savings_vs_preventive"] is not None
+    assert "roi_minus_30" not in item
 
 
 def test_notification_sent_only_when_status_steps_up():

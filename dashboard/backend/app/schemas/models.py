@@ -121,11 +121,21 @@ class ROIScenario(BaseModel):
     roi_vs_preventive_percent: float
 
 
+class ROISensitivity(BaseModel):
+    parameter: str
+    low_assumption: float
+    high_assumption: float
+    low_savings_vs_reactive: float
+    high_savings_vs_reactive: float
+    low_savings_vs_preventive: float
+    high_savings_vs_preventive: float
+
+
 class ROIResponse(BaseModel):
     detection_basis: dict[str, float]
     rupiah_per_ub: int = 50_000_000
     selected: ROIScenario
     scenarios: list[ROIScenario]
-    sensitivity: list[dict[str, Any]]
+    sensitivity: list[ROISensitivity]
     break_even: list[dict[str, Any]]
     per_failure_costs: dict[str, float | None]

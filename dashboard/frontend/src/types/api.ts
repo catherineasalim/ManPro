@@ -122,7 +122,15 @@ export interface ROIResponse {
   rupiah_per_ub: number;
   selected: ROIScenario;
   scenarios: ROIScenario[];
-  sensitivity: { parameter: string; nilai: number; roi_minus_30: number; roi_plus_30: number; rentang: number }[];
+  sensitivity: {
+    parameter: string;
+    low_assumption: number;
+    high_assumption: number;
+    low_savings_vs_reactive: number;
+    high_savings_vs_reactive: number;
+    low_savings_vs_preventive: number;
+    high_savings_vs_preventive: number;
+  }[];
   break_even: { parameter: string; nilai_sekarang: number; titik_impas: number | null }[];
   per_failure_costs: Record<"Reaktif" | "Preventif" | "Prediktif", number | null>;
 }

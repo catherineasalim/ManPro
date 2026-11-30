@@ -3,7 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from app.core.roi_defaults import DETECTION_DEFAULTS, RUPIAH_PER_UB, SCENARIOS
-from app.schemas.models import ROIRequest, ROIResponse, ROIScenario
+from app.schemas.models import ROIRequest, ROIResponse, ROIScenario, ROISensitivity
 
 
 def calculate(costs: dict[str, float]) -> dict[str, float]:
@@ -69,15 +69,24 @@ def calculate_roi(request: ROIRequest) -> ROIResponse:
     }
     all_scenarios = [_scenario(name, costs) for name, costs in scenarios.items()]
 
-    sensitivity = []
-    for key, value in scenarios[request.scenario].items():
-        if value == 0:
+    sensitivity: list[ROISensitivity] = []
+    for key in scenarios[request.scenario]:
+        low_value = scenarios["Batas rendah"][key]
+        high_value = scenarios["Batas tinggi"][key]
+        if low_value == high_value:
             continue
         low_costs, high_costs = dict(scenarios[request.scenario]), dict(scenarios[request.scenario])
-        low_costs[key], high_costs[key] = value * 0.7, value * 1.3
-        low, high = calculate(low_costs)["roi_reactive"], calculate(high_costs)["roi_reactive"]
-        sensitivity.append({"parameter": key, "nilai": value, "roi_minus_30": low, "roi_plus_30": high, "rentang": abs(high - low)})
-    sensitivity.sort(key=lambda item: item["rentang"], reverse=True)
+        low_costs[key], high_costs[key] = low_value, high_value
+        low_result, high_result = calculate(low_costs), calculate(high_costs)
+        sensitivity.append(ROISensitivity(
+            parameter=key,
+            low_assumption=low_value,
+            high_assumption=high_value,
+            low_savings_vs_reactive=low_result["savings_reactive"],
+            high_savings_vs_reactive=high_result["savings_reactive"],
+            low_savings_vs_preventive=low_result["savings_preventive"],
+            high_savings_vs_preventive=high_result["savings_preventive"],
+        ))
 
     base = dict(scenarios[request.scenario])
     break_even = []

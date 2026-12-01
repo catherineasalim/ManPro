@@ -87,7 +87,13 @@ def build_alarms(bundle: DataBundle, through: str | pd.Timestamp) -> list[AlarmR
         current_statuses = bundle.frame.loc[start:visible_end, "status_final"]
         highest = "Merah" if (current_statuses == "Merah").any() else "Kuning"
         red_start = current_statuses[current_statuses == "Merah"].index.min()
+        trigger = alarm.trigger
+        if pd.notna(red_start):
+            red_trigger = bundle.frame.at[red_start, "pemicu_final"]
+            if pd.notna(red_trigger):
+                trigger = red_trigger
         visible.append(alarm.model_copy(update={
+            "trigger": trigger,
             "ended_at": visible_end.to_pydatetime(),
             "duration_minutes": max(1, int((visible_end - start).total_seconds() // 60) + 1),
             "highest_status": highest,

@@ -60,6 +60,22 @@ const niceLimit = (raw: number) => { const step = 10 ** Math.floor(Math.log10(Ma
 type LogKind = "official" | "repeat" | "minor" | "false";
 const KIND_LABEL: Record<LogKind, string> = { official: "Kegagalan resmi", repeat: "Kegagalan sama, episode lanjutan", minor: "Kejadian kecil", false: "Alarm palsu" };
 
+// Tiga angka total selama replay: biaya per alarm + biaya tetap (penggantian berkala, sistem) prorata.
+function ReplayTotals({ totals, days }: { totals: Record<Strategy, number>; days: number }) {
+  const cheapest = STRATEGIES.reduce((best, s) => (totals[s] < totals[best] ? s : best), STRATEGIES[0]);
+  return <div className="roi-totals">
+    {STRATEGIES.map((s) => {
+      const gap = totals[s] - totals[cheapest];
+      return <div key={s} className={`roi-total ${s === cheapest ? "is-cheapest" : ""}`} style={{ "--series": cssVar(STRATEGY_TOKENS[s]) } as React.CSSProperties}>
+        <span><i aria-hidden="true" />Total {s.toLowerCase()}</span>
+        <strong>{rupiah(totals[s])}</strong>
+        <small>{s === cheapest ? "Paling hemat" : `${rupiah(gap)} lebih mahal`}</small>
+      </div>;
+    })}
+    <p className="roi-totals-note">Selama {formatNumber(days, 0)} hari replay, termasuk biaya tetap tiap strategi yang dibagi rata per hari.</p>
+  </div>;
+}
+
 export function RoiPage() {
   const { cursor, metadata } = useReplay();
   const [scenario, setScenario] = useState<Scenario>("Dasar");
@@ -126,7 +142,7 @@ export function RoiPage() {
   }, [data, selected, comparison, rate]);
   const sensitivityLimit = useMemo(() => niceLimit(Math.max(1e6, ...sensitivity.flatMap((item) => [Math.abs(item.low), Math.abs(item.high)]))), [sensitivity]);
 
-  // Biaya selama replay: tiap episode Merah diberi biaya menurut kategorinya + biaya tetap prorata.
+  // Biaya selama replay: tiap episode Kritis (Merah) diberi biaya menurut kategorinya + biaya tetap prorata.
   const replay = useMemo(() => {
     if (!c || !metadata || !cursor) return null;
     const reactivePerFailure = c.downtime_jam_per_kegagalan * c.biaya_downtime_per_jam + c.biaya_perbaikan_darurat;
@@ -202,7 +218,7 @@ export function RoiPage() {
         })}</div>
         <div className="detection-basis">
           <span>Kegagalan resmi terdeteksi <strong>{data ? `${formatNumber(data.detection_basis.official_recall * 100, 0)}%` : "—"}</strong></span>
-          <span>Alarm Merah tanpa kegagalan resmi <strong>{data ? `${formatNumber(data.detection_basis.false_red_alarms_per_week, 2)}/minggu` : "—"}</strong></span>
+          <span>Alarm Kritis tanpa kegagalan resmi <strong>{data ? `${formatNumber(data.detection_basis.false_red_alarms_per_week, 2)}/minggu` : "—"}</strong></span>
         </div>
         <p className="muted-footnote">Kinerja deteksi dari validasi walk-forward. Angka rupiah adalah ilustrasi, bukan biaya operasional aktual.</p>
       </Panel>
@@ -238,7 +254,7 @@ export function RoiPage() {
     </div>
 
     <div className="roi-pair">
-      <Panel title="Biaya kumulatif selama replay" subtitle={replay ? `${formatNumber(replay.days, 0)} hari sampai ${formatTimestamp(cursor)}, ${replay.failures} kegagalan resmi, ${replay.inspections} alarm Merah lain` : "Memuat"}>
+      <Panel title="Biaya kumulatif selama replay" subtitle={replay ? `${formatNumber(replay.days, 0)} hari sampai ${formatTimestamp(cursor)}, ${replay.failures} kegagalan resmi, ${replay.inspections} alarm Kritis lain` : "Memuat"}>
         <div className="chart-medium"><ResponsiveContainer width="100%" height="100%"><LineChart data={replay?.series ?? []} margin={{ top: 10, right: 12, bottom: 4, left: 4 }}>
           <CartesianGrid stroke={chartTheme.grid} vertical={false} />
           <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} scale="time" tickFormatter={(t: number) => new Date(t).toLocaleDateString("id-ID", { day: "2-digit", month: "short" })} tick={{ fill: chartTheme.tick, fontSize: 12 }} axisLine={{ stroke: chartTheme.axis }} tickLine={false} minTickGap={40} />
@@ -283,16 +299,17 @@ export function RoiPage() {
       </Panel>
     </div>
 
-    <Panel className="roi-log-panel" title="Rincian biaya per alarm Merah" subtitle="Kategori dari label historis 16 kejadian. Hanya episode pertama tiap kegagalan resmi dihitung sebagai kegagalan.">
+    <Panel className="roi-log-panel" title="Rincian biaya per alarm Kritis" subtitle="Kategori dari label historis 16 kejadian. Hanya episode pertama tiap kegagalan resmi dihitung sebagai kegagalan.">
       {replay && <>
-        <div className="table-wrap"><table className="data-table"><thead><tr><th>Status Merah mulai</th><th>Kategori</th><th>Durasi</th><th className="right">Reaktif</th><th className="right">Preventif</th><th className="right">Prediktif</th></tr></thead><tbody>
+        <ReplayTotals totals={replay.totals} days={replay.days} />
+        <div className="table-wrap"><table className="data-table"><thead><tr><th>Kritis mulai</th><th>Kategori</th><th>Durasi</th><th className="right">Reaktif</th><th className="right">Preventif</th><th className="right">Prediktif</th></tr></thead><tbody>
           {(showAllLog ? replay.rows : replay.rows.slice(0, 6)).map(({ alarm, kind, cost }) => <tr key={alarm.id}>
             <td><strong>{formatTimestamp(alarm.red_started_at ?? alarm.started_at)}</strong><small>Pemicu {alarm.trigger ?? "—"}</small></td>
             <td><span className={`category-tag category-${kind}`}>{KIND_LABEL[kind]}</span>{alarm.event_ids.length > 0 && <small>{alarm.event_ids.join(", ")}</small>}</td>
             <td>{formatNumber(alarm.duration_minutes, 0)} menit</td>
             {STRATEGIES.map((strategy) => <td className="right" key={strategy}><strong>{cost[strategy] === 0 ? "—" : rupiah(cost[strategy] * rate)}</strong></td>)}
           </tr>)}
-          {!replay.rows.length && <tr><td colSpan={6}><div className="empty-state"><strong>Belum ada alarm Merah</strong><p>Putar replay sampai status mencapai Merah.</p></div></td></tr>}
+          {!replay.rows.length && <tr><td colSpan={6}><div className="empty-state"><strong>Belum ada alarm Kritis</strong><p>Putar replay sampai status mencapai Kritis.</p></div></td></tr>}
         </tbody></table></div>
         {replay.rows.length > 6 && <button className="button button-outline log-toggle" onClick={() => setShowAllLog(!showAllLog)}>{showAllLog ? "Tampilkan 6 terbaru" : `Tampilkan semua (${replay.rows.length})`}</button>}
       </>}

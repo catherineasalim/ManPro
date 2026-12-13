@@ -5,6 +5,7 @@ import pandas as pd
 from app.core.config import SENSOR_FIELDS, STATUS_RANK
 from app.schemas.models import AlarmRecord, NotificationDispatchRequest, NotificationRecord
 from app.services.data_store import DataBundle, json_value
+from app.services.normal_ranges import top_deviations
 from app.services.notification_delivery import (
     dispatch_email,
     notification_delivery_details,
@@ -92,6 +93,16 @@ def classify_red_episode(frame: pd.DataFrame, red_start: pd.Timestamp, end: pd.T
     return "Kejadian kecil", event_ids
 
 
+_deviation_cache: dict[tuple[int, pd.Timestamp], list[dict]] = {}
+
+
+def _deviations(bundle: DataBundle, stamp: pd.Timestamp) -> list[dict]:
+    key = (id(bundle.frame), stamp)
+    if key not in _deviation_cache:
+        _deviation_cache[key] = top_deviations(bundle, stamp)
+    return _deviation_cache[key]
+
+
 def build_alarms(bundle: DataBundle, through: str | pd.Timestamp) -> list[AlarmRecord]:
     _prepare_cache(bundle)
     end = pd.Timestamp(through).floor("min")
@@ -116,6 +127,7 @@ def build_alarms(bundle: DataBundle, through: str | pd.Timestamp) -> list[AlarmR
             "trigger": trigger,
             "category": category,
             "event_ids": event_ids,
+            "top_deviations": _deviations(bundle, red_start if pd.notna(red_start) else start),
             "ended_at": visible_end.to_pydatetime(),
             "duration_minutes": max(1, int((visible_end - start).total_seconds() // 60) + 1),
             "highest_status": highest,

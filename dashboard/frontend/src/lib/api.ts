@@ -1,4 +1,4 @@
-import type { AlarmRecord, Frame, NotificationRecord, ReplayMetadata, ROIRequest, ROIResponse, TelemetryResponse } from "../types/api";
+import type { AlarmRecord, Frame, NormalRangesResponse, NotificationRecord, ReplayMetadata, ROIRequest, ROIResponse, TelemetryResponse } from "../types/api";
 
 const BASE_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000/api";
 
@@ -28,6 +28,7 @@ export const api = {
     signals.forEach((signal) => query.append("signals", signal));
     return request<TelemetryResponse>(`/telemetry?${query.toString()}`);
   },
+  normalRanges: () => request<NormalRangesResponse>("/telemetry/normal-ranges"),
   alarms: (through: string, limit = 1000) => request<AlarmRecord[]>(`/alarms?through=${encodeURIComponent(through)}&limit=${limit}`),
   notifications: (through: string) => request<NotificationRecord[]>(`/notifications?through=${encodeURIComponent(through)}`),
   dispatchNotifications: (since: string, through: string) => request<NotificationRecord[]>("/notifications/dispatch", {

@@ -33,6 +33,8 @@ export interface ModelSummary {
   targets_passed: number | null;
   targets_total: number | null;
   monthly_thresholds: MonthlyThreshold[];
+  rul_first_at: string | null;
+  rul_stages_seen: string[];
 }
 
 export interface Frame {
@@ -47,6 +49,7 @@ export interface Frame {
   rul_stage: string | null;
   model_active: boolean | null;
   sensors: Record<string, number | boolean | null>;
+  status_since: string | null;
 }
 
 export interface TelemetryPoint {
@@ -78,6 +81,34 @@ export interface AlarmRecord {
   sensors: Record<string, number | boolean | null>;
   category: "Kegagalan resmi" | "Kejadian kecil" | "Alarm palsu" | null;
   event_ids: string[];
+  top_deviations: SensorDeviation[];
+}
+
+export interface SensorDeviation {
+  signal: string;
+  value: number;
+  low: number;
+  high: number;
+  unit: string;
+  direction: "atas" | "bawah";
+  score: number;
+}
+
+export type LoadMode = "semua" | "berbeban" | "tanpa_beban";
+
+export interface NormalRange {
+  signal: string;
+  mode: LoadMode;
+  low: number;
+  high: number;
+  unit: string;
+  samples: number;
+}
+
+export interface NormalRangesResponse {
+  basis: string;
+  mode_signal: string;
+  ranges: NormalRange[];
 }
 
 export interface NotificationRecord {

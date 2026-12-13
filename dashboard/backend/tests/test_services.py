@@ -1,3 +1,4 @@
+import pandas as pd
 from app.schemas.models import ROIRequest
 from app.services.alarm_service import build_notifications
 from app.services.data_store import DataBundle
@@ -130,6 +131,10 @@ def test_api_smoke_against_project_parquet_artifacts():
     telemetry = client.get("/api/telemetry", params={"start": start, "end": start, "signals": ["TP2", "TP3"]})
     assert telemetry.status_code == 200
     assert len(telemetry.json()["points"]) == 1
+    ranges = client.get("/api/telemetry/normal-ranges")
+    assert ranges.status_code == 200
+    assert {item["signal"] for item in ranges.json()["ranges"]} == {"TP2", "TP3", "Oil_temperature", "Motor_current"}
+    assert "status_since" in frame.json()
     assert "threshold" in telemetry.json()["points"][0]
     invalid_signal = client.get("/api/telemetry", params={"start": start, "end": start, "signals": ["NOT_A_SENSOR"]})
     assert invalid_signal.status_code == 422
@@ -150,3 +155,40 @@ def test_api_smoke_against_project_parquet_artifacts():
     assert roi.json()["selected"]["costs"]["biaya_sistem"] == 1.25
     invalid_roi = client.post("/api/roi/calculate", json={"scenario": "Dasar", "costs": {"biaya_sistem": -1}})
     assert invalid_roi.status_code == 422
+
+
+def test_status_since_marks_start_of_current_status_run():
+    from app.services.data_store import load_data
+    from app.services.replay_service import get_frame
+
+    bundle = load_data()
+    statuses = bundle.frame["status_final"]
+    changes = statuses.ne(statuses.shift())
+    change_at = changes[changes].index[50]
+    later = change_at + pd.Timedelta(minutes=1)
+    if statuses.loc[later] == statuses.loc[change_at]:
+        assert get_frame(bundle, later).status_since == change_at.to_pydatetime()
+    assert get_frame(bundle, change_at).status_since == change_at.to_pydatetime()
+
+
+def test_normal_ranges_split_motor_current_by_load():
+    from app.services.data_store import load_data
+    from app.services.normal_ranges import compute_normal_ranges, range_for
+
+    ranges = compute_normal_ranges(load_data())
+    loaded = range_for(ranges, "Motor_current", "berbeban")
+    idle = range_for(ranges, "Motor_current", "tanpa_beban")
+    assert loaded and idle
+    assert loaded["low"] > idle["high"]
+    tp3 = range_for(ranges, "TP3", None)
+    assert tp3 and tp3["low"] < tp3["high"]
+
+
+def test_metadata_reports_when_rul_starts_and_which_stages_appear():
+    from app.services.data_store import load_data
+    from app.services.replay_service import replay_metadata
+
+    summary = replay_metadata(load_data()).model_summary
+    assert summary.rul_first_at is not None
+    assert set(summary.rul_stages_seen) <= {"Failure", "Critical", "Warning", "Normal"}
+    assert "Normal" in summary.rul_stages_seen

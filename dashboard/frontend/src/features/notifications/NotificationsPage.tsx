@@ -34,11 +34,11 @@ export function NotificationsPage() {
   const events = useMemo(() => groupByEvent(messages), [messages]);
 
   return <>
-    <PageIntro title="Notifikasi" description="Pesan dikirim hanya saat status naik ke Merah. Kuning cukup tampil di dashboard." />
-    <div className="notice-strip"><BellRing size={17} /><span>Email dikirim lewat Mailtrap saat replay melewati status Merah; isi MAILTRAP_API_KEY di dashboard/backend/.env untuk mengaktifkannya. WhatsApp Bot masih simulasi.</span></div>
-    <Panel title="Riwayat notifikasi" subtitle={`${events.length} kali status naik ke Merah sampai ${formatTimestamp(cursor)}`}>
+    <PageIntro title="Notifikasi" description="Pesan dikirim hanya saat status naik ke Kritis. Status Perhatian cukup tampil di dashboard." />
+    <div className="notice-strip"><BellRing size={17} /><span>Email dikirim lewat Mailtrap saat replay melewati status Kritis.</span></div>
+    <Panel title="Riwayat notifikasi" subtitle={`${events.length} kali status naik ke Kritis sampai ${formatTimestamp(cursor)}`}>
       {error && <div className="inline-error">{error}</div>}
-      {events.length === 0 ? <div className="empty-state"><div className="empty-icon"><BellRing size={22} /></div><strong>Belum ada notifikasi</strong><p>Putar replay sampai status mencapai Merah.</p></div> : <div className="table-wrap"><table className="data-table notification-table"><thead><tr><th>Status Merah mulai</th><th>Pemicu</th><th>Nilai sensor saat itu</th><th>Pengiriman</th></tr></thead><tbody>
+      {events.length === 0 ? <div className="empty-state"><div className="empty-icon"><BellRing size={22} /></div><strong>Belum ada notifikasi</strong><p>Putar replay sampai status mencapai Kritis.</p></div> : <div className="table-wrap"><table className="data-table notification-table"><thead><tr><th>Kritis mulai</th><th>Pemicu</th><th>Nilai sensor saat itu</th><th>Pengiriman</th></tr></thead><tbody>
         {events.map((event) => <tr key={event.timestamp}>
           <td><strong>{formatTimestamp(event.timestamp)}</strong><details className="message-details"><summary>Isi pesan</summary><pre>{event.message}</pre></details></td>
           <td>{event.trigger ?? "—"}</td>

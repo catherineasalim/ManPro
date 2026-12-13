@@ -2,11 +2,16 @@ from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.schemas.models import TelemetryResponse
+from app.schemas.models import NormalRangesResponse, TelemetryResponse
 from app.services.data_store import load_data
-from app.services.replay_service import get_telemetry
+from app.services.replay_service import get_telemetry, normal_ranges
 
 router = APIRouter(prefix="/telemetry", tags=["telemetry"])
+
+
+@router.get("/normal-ranges", response_model=NormalRangesResponse)
+def telemetry_normal_ranges() -> NormalRangesResponse:
+    return normal_ranges(load_data())
 
 
 @router.get("", response_model=TelemetryResponse)

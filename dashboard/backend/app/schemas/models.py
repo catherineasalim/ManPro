@@ -35,6 +35,9 @@ class ModelSummary(BaseModel):
     targets_passed: int | None = None
     targets_total: int | None = None
     monthly_thresholds: list[MonthlyThreshold] = Field(default_factory=list)
+    # Kapan model RUL pertama kali memberi angka, dan tahap RUL yang benar-benar muncul selama replay.
+    rul_first_at: datetime | None = None
+    rul_stages_seen: list[str] = Field(default_factory=list)
 
 
 class ReplayMetadata(BaseModel):
@@ -59,6 +62,8 @@ class FrameResponse(BaseModel):
     rul_stage: str | None = None
     model_active: bool | None = None
     sensors: dict[str, float | bool | None]
+    # Awal rangkaian menit berturut-turut dengan status yang sama (status berlaku sejak kapan).
+    status_since: datetime | None = None
 
 
 class TelemetryPoint(BaseModel):
@@ -79,6 +84,31 @@ class TelemetryResponse(BaseModel):
     downsampled: bool
 
 
+class SensorDeviation(BaseModel):
+    signal: str
+    value: float
+    low: float
+    high: float
+    unit: str
+    direction: str
+    score: float
+
+
+class NormalRange(BaseModel):
+    signal: str
+    mode: str  # "semua", "berbeban" (COMP = 0 sepanjang menit), atau "tanpa_beban" (COMP = 1)
+    low: float
+    high: float
+    unit: str
+    samples: int
+
+
+class NormalRangesResponse(BaseModel):
+    basis: str
+    mode_signal: str
+    ranges: list[NormalRange]
+
+
 class AlarmRecord(BaseModel):
     id: str
     started_at: datetime
@@ -91,6 +121,8 @@ class AlarmRecord(BaseModel):
     # Hanya untuk episode Merah: "Kegagalan resmi", "Kejadian kecil", atau "Alarm palsu" menurut label historis.
     category: str | None = None
     event_ids: list[str] = Field(default_factory=list)
+    # Sensor yang paling jauh di luar rentang normal saat status Merah dimulai (atau saat alarm mulai).
+    top_deviations: list[SensorDeviation] = Field(default_factory=list)
 
 
 class NotificationRecord(BaseModel):

@@ -5,8 +5,30 @@ from datetime import datetime
 import pandas as pd
 
 from app.core.config import SENSOR_FIELDS
-from app.schemas.models import FrameResponse, ModelSummary, MonthlyThreshold, ReplayMetadata, TelemetryPoint, TelemetryResponse
+from app.schemas.models import FrameResponse, ModelSummary, MonthlyThreshold, NormalRangesResponse, ReplayMetadata, TelemetryPoint, TelemetryResponse
 from app.services.data_store import DataBundle, frame_payload, json_value, rul_stage
+from app.services.normal_ranges import LOW_Q, HIGH_Q, MODE_SIGNAL, compute_normal_ranges
+
+_status_since_cache: dict[int, pd.Series] = {}
+
+
+def _status_since(bundle: DataBundle) -> pd.Series:
+    """Untuk tiap menit: waktu awal rangkaian status yang sama. Dihitung sekali per frame."""
+    key = id(bundle.frame)
+    if key not in _status_since_cache:
+        statuses = bundle.frame["status_final"].fillna("Abu-abu").astype(str)
+        run_id = statuses.ne(statuses.shift()).cumsum()
+        starts = pd.Series(statuses.index, index=statuses.index).groupby(run_id).transform("first")
+        _status_since_cache[key] = starts
+    return _status_since_cache[key]
+
+
+def normal_ranges(bundle: DataBundle) -> NormalRangesResponse:
+    return NormalRangesResponse(
+        basis=f"Persentil {int(LOW_Q * 100)} sampai {int(HIGH_Q * 100)} dari menit berstatus Hijau selama replay",
+        mode_signal=MODE_SIGNAL,
+        ranges=compute_normal_ranges(bundle),
+    )
 
 
 def _timestamp(value: datetime | str) -> pd.Timestamp:
@@ -42,6 +64,8 @@ def replay_metadata(bundle: DataBundle) -> ReplayMetadata:
                 supervised_active=active,
             ))
 
+    rul_values = pd.to_numeric(available.get("rul_pred", pd.Series(dtype=float)), errors="coerce").dropna()
+
     def fraction(value):
         return str(value) if value else None
 
@@ -62,6 +86,8 @@ def replay_metadata(bundle: DataBundle) -> ReplayMetadata:
         targets_passed=sum(row.get("status") == "LULUS" for row in target_rows),
         targets_total=len(target_rows),
         monthly_thresholds=threshold_rows,
+        rul_first_at=rul_values.index.min().to_pydatetime() if not rul_values.empty else None,
+        rul_stages_seen=sorted({stage for stage in (rul_stage({"rul_pred": value}) for value in rul_values.round(3).unique()) if stage}),
     )
     return ReplayMetadata(
         start=start.to_pydatetime(),
@@ -77,7 +103,9 @@ def get_frame(bundle: DataBundle, timestamp: datetime | str) -> FrameResponse:
     stamp = _timestamp(timestamp)
     if stamp not in bundle.frame.index:
         raise KeyError(f"Tidak ada data pada {stamp.isoformat()}.")
-    return FrameResponse(**frame_payload(stamp, bundle.frame.loc[stamp]))
+    payload = frame_payload(stamp, bundle.frame.loc[stamp])
+    payload["status_since"] = pd.Timestamp(_status_since(bundle).loc[stamp]).to_pydatetime()
+    return FrameResponse(**payload)
 
 
 def get_telemetry(

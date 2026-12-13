@@ -28,8 +28,8 @@ def calculate(costs: dict[str, float]) -> dict[str, float]:
         "predictive": predictive,
         "savings_reactive": reactive - predictive,
         "savings_preventive": preventive - predictive,
-        "roi_reactive": (reactive - predictive) / p["biaya_sistem"] * 100 if p["biaya_sistem"] else 0,
-        "roi_preventive": (preventive - predictive) / p["biaya_sistem"] * 100 if p["biaya_sistem"] else 0,
+        "roi_reactive": (reactive - predictive) / p["biaya_sistem"] * 100 if p["biaya_sistem"] else None,
+        "roi_preventive": (preventive - predictive) / p["biaya_sistem"] * 100 if p["biaya_sistem"] else None,
     }
 
 
@@ -62,11 +62,6 @@ def calculate_roi(request: ROIRequest) -> ROIResponse:
                 raise ValueError("Kegagalan lolos preventif harus di antara 0 dan 1.")
             scenarios[request.scenario][key] = value
     selected = _scenario(request.scenario, scenarios[request.scenario])
-    annual_failure_count = selected.costs["kegagalan_per_unit_tahun"]
-    per_failure_costs = {
-        strategy: annual_cost / annual_failure_count if annual_failure_count > 0 else None
-        for strategy, annual_cost in selected.annual_costs.items()
-    }
     all_scenarios = [_scenario(name, costs) for name, costs in scenarios.items()]
 
     sensitivity: list[ROISensitivity] = []
@@ -88,41 +83,53 @@ def calculate_roi(request: ROIRequest) -> ROIResponse:
             high_savings_vs_preventive=high_result["savings_preventive"],
         ))
 
-    base = dict(scenarios[request.scenario])
-    break_even = []
-    for key in ("biaya_perbaikan_darurat", "biaya_inspeksi", "biaya_sistem", "kegagalan_per_unit_tahun"):
-        original = base[key]
-        if key == "biaya_sistem":
-            baseline = calculate(base)
-            threshold = baseline["reactive"] - (baseline["predictive"] - original)
-            break_even.append({"parameter": key, "nilai_sekarang": original, "titik_impas": round(threshold, 3) if threshold > 0 else None})
-            continue
-        lo, hi = 0.0, max(original * 50, 1.0)
-        def roi_at(value: float) -> float:
-            candidate = dict(base)
-            candidate[key] = value
-            return calculate(candidate)["roi_reactive"]
-        a, b = roi_at(lo), roi_at(hi)
-        value = None
-        if a == 0:
-            value = 0.0
-        elif a * b < 0:
-            rising = b > a
-            for _ in range(60):
-                mid = (lo + hi) / 2
-                if (roi_at(mid) < 0) == rising:
-                    lo = mid
-                else:
-                    hi = mid
-            value = round((lo + hi) / 2, 3)
-        break_even.append({"parameter": key, "nilai_sekarang": original, "titik_impas": value})
-
     return ROIResponse(
         detection_basis=DETECTION_DEFAULTS,
         rupiah_per_ub=RUPIAH_PER_UB,
         selected=selected,
         scenarios=all_scenarios,
         sensitivity=sensitivity,
-        break_even=break_even,
-        per_failure_costs=per_failure_costs,
+        break_even=break_even_points(dict(scenarios[request.scenario])),
     )
+
+
+def break_even_points(base: dict[str, float]) -> list[dict]:
+    """Nilai tiap parameter yang membuat prediktif sama mahal dengan reaktif (ROI vs reaktif = 0).
+
+    `keterangan`: "impas" jika titik ditemukan, "selalu_positif" / "selalu_negatif" jika ROI tidak berganti tanda
+    pada rentang 0 sampai 50x nilai sekarang. Tanda dicek dari penghematan, sehingga tetap jalan saat biaya sistem 0.
+    """
+    rows = []
+    for key in ("biaya_perbaikan_darurat", "biaya_inspeksi", "biaya_sistem", "kegagalan_per_unit_tahun"):
+        original = base[key]
+
+        def saving_at(value: float) -> float:
+            candidate = dict(base)
+            candidate[key] = value
+            return calculate(candidate)["savings_reactive"]
+
+        if key == "biaya_sistem":
+            # Biaya sistem masuk linear ke biaya prediktif: impas = penghematan sekarang + biaya sistem sekarang.
+            threshold = saving_at(original) + original
+            found = threshold > 0
+            rows.append({"parameter": key, "nilai_sekarang": original, "titik_impas": round(threshold, 3) if found else None,
+                         "keterangan": "impas" if found else "selalu_negatif"})
+            continue
+        lo, hi = 0.0, max(original * 50, 1.0)
+        a, b = saving_at(lo), saving_at(hi)
+        if a == 0:
+            rows.append({"parameter": key, "nilai_sekarang": original, "titik_impas": 0.0, "keterangan": "impas"})
+            continue
+        if a * b > 0:
+            rows.append({"parameter": key, "nilai_sekarang": original, "titik_impas": None,
+                         "keterangan": "selalu_positif" if a > 0 else "selalu_negatif"})
+            continue
+        rising = b > a
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            if (saving_at(mid) < 0) == rising:
+                lo = mid
+            else:
+                hi = mid
+        rows.append({"parameter": key, "nilai_sekarang": original, "titik_impas": round((lo + hi) / 2, 3), "keterangan": "impas"})
+    return rows

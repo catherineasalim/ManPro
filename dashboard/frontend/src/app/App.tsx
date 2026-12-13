@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { Activity, AlertTriangle, BellRing, ChartNoAxesCombined, ChevronDown, Gauge, LayoutDashboard, Menu, Play, Pause, Radio, Server, ShieldAlert, Siren, Wrench, X } from "lucide-react";
+import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { Activity, AlertTriangle, BellRing, CalendarClock, ChartNoAxesCombined, ChevronLeft, ChevronRight, Gauge, LayoutDashboard, Menu, Pause, Play, ShieldAlert, Siren, X } from "lucide-react";
 import { api } from "../lib/api";
 import { formatTimestamp, localInputValue, localTimestamp } from "../lib/utils";
 import { useReplay } from "./ReplayContext";
@@ -13,35 +13,64 @@ const NotificationsPage = lazy(() => import("../features/notifications/Notificat
 const IncidentLogPage = lazy(() => import("../features/incident-log/IncidentLogPage").then((module) => ({ default: module.IncidentLogPage })));
 const RoiPage = lazy(() => import("../features/roi/RoiPage").then((module) => ({ default: module.RoiPage })));
 
+// Navigasi dikelompokkan menurut pekerjaan pengguna: memantau kondisi, menindaklanjuti alarm, menilai biaya.
 const navigation = [
-  { to: "/", label: "Ringkasan mesin", icon: LayoutDashboard, end: true },
-  { to: "/telemetri", label: "Telemetri", icon: Activity },
-  { to: "/anomali", label: "Deteksi anomali", icon: ShieldAlert },
-  { to: "/rul", label: "Remaining useful life", icon: Gauge },
-  { to: "/notifikasi", label: "Notifikasi", icon: BellRing },
-  { to: "/insiden", label: "Log insiden", icon: Siren },
-  { to: "/roi", label: "Biaya & ROI", icon: ChartNoAxesCombined },
+  {
+    group: "Pemantauan",
+    items: [
+      { to: "/", label: "Ringkasan mesin", icon: LayoutDashboard, end: true },
+      { to: "/telemetri", label: "Telemetri", icon: Activity },
+      { to: "/anomali", label: "Deteksi anomali", icon: ShieldAlert },
+      { to: "/rul", label: "Sisa umur (RUL)", icon: Gauge },
+    ],
+  },
+  {
+    group: "Tindak lanjut",
+    items: [
+      { to: "/notifikasi", label: "Notifikasi", icon: BellRing },
+      { to: "/insiden", label: "Log insiden", icon: Siren },
+    ],
+  },
+  {
+    group: "Analisis",
+    items: [{ to: "/roi", label: "Biaya & ROI", icon: ChartNoAxesCombined }],
+  },
 ];
-const titles: Record<string, string> = {
-  "/": "Ringkasan mesin", "/telemetri": "Visualisasi telemetri", "/anomali": "Deteksi anomali",
-  "/rul": "Remaining useful life", "/notifikasi": "Pusat notifikasi", "/insiden": "Log insiden & anomali", "/roi": "Simulasi biaya & ROI",
-};
 
-function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
+function Sidebar({ open, onClose, apiReady }: { open: boolean; onClose: () => void; apiReady: boolean | null }) {
+  const { metadata } = useReplay();
+  const range = metadata
+    ? `${new Date(metadata.start).toLocaleDateString("id-ID", { month: "short" })} sampai ${new Date(metadata.end).toLocaleDateString("id-ID", { month: "short", year: "numeric" })}`
+    : "memuat";
   return <>
-    <button className={`sidebar-scrim ${open ? "is-open" : ""}`} onClick={onClose} aria-label="Close menu" />
+    <button className={`sidebar-scrim ${open ? "is-open" : ""}`} onClick={onClose} aria-label="Tutup menu" />
     <aside className={`sidebar ${open ? "sidebar-open" : ""}`}>
-      <div className="brand"><div className="brand-mark"><Activity size={20} strokeWidth={2.6} /></div><div><strong>METRO<span>PT</span></strong><small>CONDITION MONITOR</small></div><button className="icon-button mobile-close" onClick={onClose} aria-label="Close menu"><X size={18} /></button></div>
-      <div className="workspace-label">WORKSPACE <span className="live-dot" /></div>
-      <div className="asset-card"><div className="asset-icon"><Wrench size={16} /></div><div><strong>Air compressor</strong><small>Metro do Porto · APU</small></div><ChevronDown size={15} /></div>
-      <div className="nav-section-label">MONITORING</div>
-      <nav className="nav-list">
-        {navigation.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} onClick={onClose} className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}><Icon size={17} strokeWidth={1.8} /><span>{label}</span></NavLink>)}
+      <div className="brand">
+        <div className="brand-mark" aria-hidden="true"><Activity size={18} strokeWidth={2.4} /></div>
+        <div className="brand-text"><strong>MetroPT</strong><small>Kompresor udara (APU)</small></div>
+        <button className="icon-button mobile-close" onClick={onClose} aria-label="Tutup menu"><X size={18} /></button>
+      </div>
+      <nav className="nav" aria-label="Navigasi utama">
+        {navigation.map(({ group, items }) => <div className="nav-group" key={group}>
+          <h2 className="nav-group-label">{group}</h2>
+          <ul className="nav-list">
+            {items.map(({ to, label, icon: Icon, end }) => <li key={to}>
+              <NavLink to={to} end={end} onClick={onClose} className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}>
+                <Icon size={17} strokeWidth={1.8} /><span>{label}</span>
+              </NavLink>
+            </li>)}
+          </ul>
+        </div>)}
       </nav>
-      <div className="sidebar-bottom"><div className="source-indicator"><span className="source-icon"><Server size={15} /></span><div><strong>Mode replay lokal</strong><small>Data historis 2020</small></div><span className="status-dot green" /></div><div className="user-row"><div className="avatar">MP</div><div><strong>ManPro Kelompok 20</strong><small>Dashboard demo</small></div><ChevronDown size={14} /></div></div>
+      <dl className="sidebar-facts">
+        <div><dt>Sumber data</dt><dd>Replay historis, {range}</dd></div>
+        <div><dt>Server</dt><dd className={apiReady ? "ok" : apiReady === false ? "down" : ""}><span className="status-dot" />{apiReady ? "Terhubung" : apiReady === false ? "Tidak terhubung" : "Memeriksa…"}</dd></div>
+      </dl>
     </aside>
   </>;
 }
+
+const SPEEDS = [1, 10, 60, 200, 300, 500, 1000];
 
 function ReplayControls() {
   const { metadata, cursor, playing, speed, setCursor, setPlaying, setSpeed, current } = useReplay();
@@ -54,19 +83,55 @@ function ReplayControls() {
     const start = new Date(metadata.start), end = new Date(metadata.end);
     setCursor(localTimestamp(new Date(Math.min(Math.max(next.getTime(), start.getTime()), end.getTime()))));
   };
-  return <div className="replay-control-wrap">
-    <div className="replay-control"><span className="replay-label"><Radio size={14} /> HISTORICAL REPLAY</span><span className="replay-separator" /><button className="play-button" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause replay" : "Play replay"}>{playing ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}</button><button className="step-button" onClick={() => jump(-1)} aria-label="Back one minute">−1m</button><button className="step-button" onClick={() => jump(1)} aria-label="Forward one minute">+1m</button><span className="replay-time">{formatTimestamp(current?.timestamp ?? cursor, { year: "numeric" })}</span><button className="calendar-button" onClick={() => setShowPicker(!showPicker)} aria-label="Choose replay time"><ChevronDown size={14} /></button><select className="speed-select" aria-label="Replay speed" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}><option value={1}>1×</option><option value={10}>10×</option><option value={60}>60×</option><option value={200}>200×</option><option value={300}>300×</option><option value={500}>500×</option><option value={1000}>1000×</option></select><span className="replay-range">{metadata ? `${new Date(metadata.start).toLocaleDateString("id-ID", { month: "short", year: "numeric" })} — ${new Date(metadata.end).toLocaleDateString("id-ID", { month: "short", year: "numeric" })}` : "Memuat data"}</span></div>
-    {showPicker && <div className="replay-popover"><label>Waktu replay<input type="datetime-local" value={dateValue} min={metadata ? localInputValue(new Date(metadata.start)) : undefined} max={metadata ? localInputValue(new Date(metadata.end)) : undefined} onChange={(event) => setDate(event.target.value)} /></label><button className="button button-small" onClick={() => setShowPicker(false)}>Apply</button></div>}
+  return <div className="replay">
+    <div className="replay-group" role="group" aria-label="Kontrol replay">
+      <button className="replay-play" onClick={() => setPlaying(!playing)} aria-label={playing ? "Jeda replay" : "Putar replay"}>{playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}</button>
+      <button className="replay-step" onClick={() => jump(-1)} aria-label="Mundur satu menit"><ChevronLeft size={16} /></button>
+      <button className="replay-step" onClick={() => jump(1)} aria-label="Maju satu menit"><ChevronRight size={16} /></button>
+      <button className="replay-time" onClick={() => setShowPicker(!showPicker)} aria-label="Pilih waktu replay" aria-expanded={showPicker}>
+        <CalendarClock size={15} /><span>{formatTimestamp(current?.timestamp ?? cursor, { year: "numeric" })}</span>
+      </button>
+      <label className="replay-speed"><span className="sr-only">Kecepatan replay</span>
+        <select value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>{SPEEDS.map((value) => <option key={value} value={value}>{value}× </option>)}</select>
+      </label>
+    </div>
+    {showPicker && <div className="replay-popover">
+      <label>Waktu replay<input type="datetime-local" value={dateValue} min={metadata ? localInputValue(new Date(metadata.start)) : undefined} max={metadata ? localInputValue(new Date(metadata.end)) : undefined} onChange={(event) => setDate(event.target.value)} /></label>
+      <button className="button button-primary button-small" onClick={() => setShowPicker(false)}>Selesai</button>
+    </div>}
   </div>;
 }
 
 function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [apiReady, setApiReady] = useState<boolean | null>(null);
-  const location = useLocation();
-  const { current, error } = useReplay();
+  const { error } = useReplay();
   useEffect(() => { api.health().then((health) => setApiReady(health.data_ready)).catch(() => setApiReady(false)); }, []);
-  return <div className="app-shell"><Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} /><main className="main-area"><header className="topbar"><div className="topbar-title"><button className="icon-button menu-toggle" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu size={19} /></button><span className="eyebrow">MAINTENANCE WORKSPACE <span>/</span></span><h1>{titles[location.pathname] ?? "Dashboard"}</h1></div><div className="topbar-actions"><div className={`connection-pill ${apiReady ? "connected" : "disconnected"}`}><span className="status-dot" />{apiReady ? "API terhubung" : "API offline"}</div><button className="topbar-icon" title="Historical replay, no real-time sensor data"><AlertTriangle size={17} /></button><div className="topbar-date">{current ? new Date(current.timestamp).toLocaleDateString("id-ID", { weekday: "short", day: "2-digit", month: "long", year: "numeric" }) : "Data belum dimuat"}</div></div></header><div className="replay-bar"><ReplayControls /><div className="simulation-note"><span className="status-dot amber" />Simulasi · data historis</div></div>{(error || apiReady === false) && <div className="error-banner"><AlertTriangle size={17} /><span>{error ?? "API belum siap. Jalankan backend FastAPI sesuai README dashboard."}</span></div>}<div className="page-content"><Suspense fallback={<div className="loading-state"><span className="loader-dot" />Memuat halaman…</div>}><Routes><Route path="/" element={<OverviewPage />} /><Route path="/telemetri" element={<TelemetryPage />} /><Route path="/anomali" element={<AnomalyPage />} /><Route path="/rul" element={<RulPage />} /><Route path="/notifikasi" element={<NotificationsPage />} /><Route path="/insiden" element={<IncidentLogPage />} /><Route path="/roi" element={<RoiPage />} /><Route path="*" element={<Navigate to="/" replace />} /></Routes></Suspense></div><footer className="app-footer"><span>MetroPT-3 · Predictive maintenance</span><span>Walk-forward replay · Apr—Aug 2020</span></footer></main></div>;
+  return <div className="app-shell">
+    <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} apiReady={apiReady} />
+    <main className="main-area">
+      <header className="topbar">
+        <button className="icon-button menu-toggle" onClick={() => setMenuOpen(true)} aria-label="Buka menu"><Menu size={19} /></button>
+        <ReplayControls />
+        <span className="simulation-note">Simulasi replay data historis, bukan sensor real-time</span>
+      </header>
+      {(error || apiReady === false) && <div className="error-banner"><AlertTriangle size={17} /><span>{error ?? "Server belum siap. Jalankan backend FastAPI sesuai README dashboard."}</span></div>}
+      <div className="page-content">
+        <Suspense fallback={<div className="loading-state"><span className="loader-dot" />Memuat halaman…</div>}>
+          <Routes>
+            <Route path="/" element={<OverviewPage />} />
+            <Route path="/telemetri" element={<TelemetryPage />} />
+            <Route path="/anomali" element={<AnomalyPage />} />
+            <Route path="/rul" element={<RulPage />} />
+            <Route path="/notifikasi" element={<NotificationsPage />} />
+            <Route path="/insiden" element={<IncidentLogPage />} />
+            <Route path="/roi" element={<RoiPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </div>
+    </main>
+  </div>;
 }
 
 export default function App() { return <AppShell />; }

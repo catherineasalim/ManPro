@@ -88,6 +88,9 @@ class AlarmRecord(BaseModel):
     red_started_at: datetime | None = None
     trigger: str | None = None
     sensors: dict[str, float | bool | None]
+    # Hanya untuk episode Merah: "Kegagalan resmi", "Kejadian kecil", atau "Alarm palsu" menurut label historis.
+    category: str | None = None
+    event_ids: list[str] = Field(default_factory=list)
 
 
 class NotificationRecord(BaseModel):
@@ -117,8 +120,9 @@ class ROIScenario(BaseModel):
     annual_costs: dict[str, float]
     savings_vs_reactive: float
     savings_vs_preventive: float
-    roi_vs_reactive_percent: float
-    roi_vs_preventive_percent: float
+    # None jika biaya sistem 0: ROI = penghematan / biaya sistem tidak terdefinisi.
+    roi_vs_reactive_percent: float | None = None
+    roi_vs_preventive_percent: float | None = None
 
 
 class ROISensitivity(BaseModel):
@@ -138,4 +142,3 @@ class ROIResponse(BaseModel):
     scenarios: list[ROIScenario]
     sensitivity: list[ROISensitivity]
     break_even: list[dict[str, Any]]
-    per_failure_costs: dict[str, float | None]

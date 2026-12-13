@@ -1,0 +1,126 @@
+/* Token desain: langit pagi yang pucat, kaca putih buram, tinta biru tua, satu aksen biru langit.
+   Semua warna halaman dan grafik dibaca dari sini (grafik lewat src/lib/tokens.ts). */
+@theme static {
+  /* Skala huruf aplikasi, rasio sekitar 1,15 */
+  --text-xs: 11.5px;
+  --text-sm: 12.5px;
+  --text-md: 13.5px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --text-2xl: 21px;
+  --text-3xl: 26px;
+  --text-4xl: 32px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Latar: biru langit pucat, makin putih ke bawah */
+  --color-paper: oklch(94% 0.028 243);
+  --color-paper-2: oklch(97.5% 0.01 243);
+  --color-paper-3: oklch(86% 0.055 244);
+  --color-sky: oklch(74% 0.11 245);
+  --color-sky-2: oklch(84% 0.08 228);
+  --color-halo: oklch(99% 0.01 230);
+
+  /* Kaca */
+  --color-glass: oklch(100% 0 0 / 0.5);
+  --color-glass-strong: oklch(100% 0 0 / 0.74);
+  --color-glass-soft: oklch(100% 0 0 / 0.38);
+  --color-glass-edge: oklch(100% 0 0 / 0.85);
+  --color-glass-tint: oklch(96% 0.02 243 / 0.7);
+
+  /* Tinta */
+  --color-ink: oklch(26% 0.045 262);
+  --color-ink-2: oklch(40% 0.035 258);
+  --color-muted: oklch(50% 0.03 255);
+  --color-faint: oklch(64% 0.025 252);
+  --color-rule: oklch(48% 0.05 252 / 0.12);
+  --color-rule-2: oklch(48% 0.05 252 / 0.2);
+  --color-shade: oklch(42% 0.08 255);
+
+  /* Aksen: aksi utama, pilihan, dan status sistem */
+  --color-accent: oklch(53% 0.16 251);
+  --color-accent-strong: oklch(47% 0.17 253);
+  --color-accent-soft: oklch(57% 0.16 250 / 0.12);
+  --color-accent-line: oklch(57% 0.16 250 / 0.38);
+  --color-accent-ink: oklch(99% 0.005 250);
+  --color-focus: oklch(53% 0.16 251);
+  --color-navy: oklch(24% 0.05 262);
+
+  /* Status mesin: isi (fill) untuk tanda, tinta (ink) untuk teks di atas kaca */
+  --color-ok: oklch(68% 0.13 168);
+  --color-ok-ink: oklch(44% 0.1 168);
+  --color-warn: oklch(79% 0.14 78);
+  --color-warn-ink: oklch(49% 0.11 65);
+  --color-bad: oklch(63% 0.19 27);
+  --color-bad-ink: oklch(50% 0.18 27);
+  --color-idle: oklch(80% 0.02 250);
+  --color-idle-ink: oklch(48% 0.02 255);
+  --color-error: oklch(52% 0.19 27);
+  --color-success: oklch(50% 0.12 150);
+
+  /* Seri grafik */
+  --color-series-tp3: oklch(57% 0.16 250);
+  --color-series-tp2: oklch(70% 0.11 205);
+  --color-series-oil: oklch(65% 0.16 35);
+  --color-series-motor: oklch(42% 0.08 268);
+  --color-series-score: oklch(57% 0.16 250);
+  --color-series-threshold: oklch(70% 0.14 70);
+  --color-series-reaktif: oklch(63% 0.17 28);
+  --color-series-preventif: oklch(76% 0.14 75);
+  --color-series-prediktif: oklch(57% 0.16 250);
+  --color-cost-terjadwal: oklch(78% 0.08 222);
+  --color-cost-inspeksi: oklch(56% 0.05 262);
+  --color-cost-sistem: oklch(72% 0.1 195);
+  --color-chart-grid: oklch(48% 0.05 252 / 0.1);
+  --color-chart-axis: oklch(48% 0.05 252 / 0.22);
+  --color-chart-tick: oklch(50% 0.03 255);
+  --color-chart-label: oklch(30% 0.04 260);
+  --color-chart-cursor: oklch(57% 0.16 250 / 0.06);
+
+  --font-display: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "JetBrains Mono", ui-monospace, Consolas, monospace;
+
+  --radius-card: 20px;
+  --radius-inner: 14px;
+  --radius-control: 12px;
+  --radius-pill: 999px;
+  --shadow-card: 0 1px 0 oklch(100% 0 0 / 0.9) inset, 0 18px 40px -22px oklch(42% 0.09 255 / 0.32);
+  --shadow-lift: 0 1px 0 oklch(100% 0 0 / 0.9) inset, 0 24px 48px -20px oklch(42% 0.09 255 / 0.36);
+  --shadow-control: 0 1px 2px oklch(42% 0.09 255 / 0.12);
+  --shadow-accent: 0 8px 20px -8px oklch(57% 0.16 250 / 0.55);
+  --tracking-display: -0.025em;
+}
+:root {
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+  --space-4xl: 144px;
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+  --container: 1480px;
+  --gutter: 40px;
+  --gap-columns: 16px;
+  --glass-blur: blur(24px) saturate(160%);
+  --z-base: 1;
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+  --z-tooltip: 600;
+  --rule-hair: 1px;
+}
+@media (max-width: 64rem) { :root { --gutter: 24px; } }
+@media (max-width: 40rem) { :root { --gutter: 16px; } }

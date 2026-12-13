@@ -1,4 +1,11 @@
-"""Dashboard ROI assumptions copied from the latest project analysis report."""
+"""Asumsi ROI dashboard, disalin dari laporan analisis (anomaly_detection/laporan/analysis_report.py).
+
+DETECTION_DEFAULTS berasal dari status hybrid final walk-forward (`detection_inputs` di laporan):
+- official_recall: porsi kegagalan resmi yang memicu Merah (4/4).
+- false_red_alarms_per_week: episode Merah yang tidak menyentuh kegagalan resmi, termasuk alarm pada kejadian kecil
+  (17 episode / 21,9 minggu). Ini lebih luas dari "4 alarm palsu" di ringkasan model.
+Jika model dilatih ulang, jalankan laporan lalu salin `recall_resmi` dan `alarm_palsu_per_minggu` ke sini.
+"""
 
 DETECTION_DEFAULTS = {
     "official_recall": 1.0,

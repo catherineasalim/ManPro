@@ -1,83 +1,75 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, Calculator, ChevronDown, ChevronUp, RotateCcw, SlidersHorizontal } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useEffect, useMemo, useState } from "react";
+import { RotateCcw } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PageIntro } from "../../components/shared/PageIntro";
 import { Panel } from "../../components/shared/Panel";
+import { chartTheme } from "../../components/charts/TelemetryChart";
+import { cssVar, token } from "../../lib/tokens";
 import { useReplay } from "../../app/ReplayContext";
 import { api } from "../../lib/api";
-import { formatNumber } from "../../lib/utils";
-import type { AlarmRecord, ROIRequest, ROIResponse, ROICosts } from "../../types/api";
+import { formatNumber, formatTimestamp } from "../../lib/utils";
+import type { AlarmRecord, ROICosts, ROIRequest, ROIResponse } from "../../types/api";
+
+type Strategy = "Reaktif" | "Preventif" | "Prediktif";
+type Scenario = ROIRequest["scenario"];
+const STRATEGIES: Strategy[] = ["Reaktif", "Preventif", "Prediktif"];
+const SCENARIOS: Scenario[] = ["Batas rendah", "Dasar", "Batas tinggi"];
+const STRATEGY_TOKENS: Record<Strategy, string> = { Reaktif: "--color-series-reaktif", Preventif: "--color-series-preventif", Prediktif: "--color-series-prediktif" };
+
+// Komponen biaya tahunan, mengikuti rumus laporan. Jumlahnya sama dengan biaya tahunan dari backend.
+const COMPONENTS = [
+  { key: "downtime", label: "Downtime", color: "--color-series-reaktif" },
+  { key: "darurat", label: "Perbaikan darurat", color: "--color-series-preventif" },
+  { key: "terjadwal", label: "Penggantian terjadwal", color: "--color-cost-terjadwal" },
+  { key: "terencana", label: "Perbaikan terencana", color: "--color-series-prediktif" },
+  { key: "inspeksi", label: "Inspeksi alarm", color: "--color-cost-inspeksi" },
+  { key: "sistem", label: "Biaya sistem", color: "--color-cost-sistem" },
+] as const;
 
 const fields: { key: keyof ROICosts; label: string; step: number; suffix: string }[] = [
-  { key: "kegagalan_per_unit_tahun", label: "Kegagalan per unit per tahun", step: 0.1, suffix: "kejadian" },
+  { key: "kegagalan_per_unit_tahun", label: "Kegagalan per tahun", step: 0.1, suffix: "kali" },
   { key: "downtime_jam_per_kegagalan", label: "Downtime per kegagalan", step: 0.5, suffix: "jam" },
-  { key: "biaya_downtime_per_jam", label: "Biaya downtime per jam", step: 0.05, suffix: "UB/jam" },
+  { key: "biaya_downtime_per_jam", label: "Biaya downtime", step: 0.05, suffix: "UB/jam" },
   { key: "biaya_perbaikan_darurat", label: "Perbaikan darurat", step: 0.1, suffix: "UB" },
   { key: "biaya_perbaikan_terencana", label: "Perbaikan terencana", step: 0.1, suffix: "UB" },
-  { key: "biaya_inspeksi", label: "Inspeksi per alarm palsu", step: 0.01, suffix: "UB" },
-  { key: "interval_penggantian_bulan", label: "Interval preventif", step: 1, suffix: "bulan" },
-  { key: "biaya_penggantian_preventif", label: "Penggantian preventif", step: 0.1, suffix: "UB" },
-  { key: "kegagalan_lolos_preventif", label: "Kegagalan lolos preventif", step: 0.05, suffix: "rasio" },
+  { key: "biaya_inspeksi", label: "Inspeksi per alarm", step: 0.01, suffix: "UB" },
+  { key: "interval_penggantian_bulan", label: "Interval penggantian terjadwal", step: 1, suffix: "bulan" },
+  { key: "biaya_penggantian_preventif", label: "Biaya penggantian terjadwal", step: 0.1, suffix: "UB" },
+  { key: "kegagalan_lolos_preventif", label: "Kegagalan lolos di preventif", step: 0.05, suffix: "porsi" },
   { key: "biaya_sistem", label: "Biaya sistem prediktif", step: 0.1, suffix: "UB/tahun" },
 ];
-const scenarioLabels: Record<ROIRequest["scenario"], string> = {
-  "Batas rendah": "Low",
-  Dasar: "Base",
-  "Batas tinggi": "High",
-};
-function rupiahFromUb(amount: number, rate: number) {
-  return formatRupiah(amount * rate);
-}
-function formatRupiah(amount: number) {
-  const sign = amount < 0 ? "-" : "";
+const parameterLabels: Record<string, string> = Object.fromEntries(fields.map((field) => [field.key, field.label]));
+
+function rupiah(amount: number) {
+  const sign = amount < 0 ? "−" : "";
   const value = Math.abs(amount);
-  return value >= 1_000_000_000
-    ? `${sign}Rp ${formatNumber(value / 1_000_000_000, 2)} miliar`
-    : value >= 1_000_000
-      ? `${sign}Rp ${formatNumber(value / 1_000_000, 1)} juta`
-      : `${sign}Rp ${formatNumber(value, 0)}`;
-}
-function formatRupiahAxis(amount: number) {
-  const value = Math.abs(amount);
-  const sign = amount < 0 ? "-" : "";
-  if (value >= 1_000_000_000) return `${sign}Rp ${formatNumber(value / 1_000_000_000, 1)} M`;
-  if (value >= 1_000_000) return `${sign}Rp ${formatNumber(value / 1_000_000, 0)} jt`;
+  if (value >= 1e9) return `${sign}Rp ${formatNumber(value / 1e9, 2)} miliar`;
+  if (value >= 1e6) return `${sign}Rp ${formatNumber(value / 1e6, 0)} juta`;
   return `${sign}Rp ${formatNumber(value, 0)}`;
 }
-function formatSignedRupiah(amount: number) {
-  return amount > 0 ? `+${formatRupiah(amount)}` : formatRupiah(amount);
+function rupiahShort(amount: number, signed = false) {
+  const sign = amount < 0 ? "−" : signed && amount > 0 ? "+" : "";
+  const value = Math.abs(amount);
+  if (value >= 1e9) { const m = value / 1e9; return `${sign}${formatNumber(m, Math.abs(m - Math.round(m)) < 0.05 ? 0 : 1)} M`; }
+  if (value >= 1e6) return `${sign}${formatNumber(value / 1e6, 0)} jt`;
+  return "0";
 }
-function savingDecision(amountUb: number, rate: number, comparison: "Reaktif" | "Preventif") {
-  if (amountUb > 0) return `Hemat ${rupiahFromUb(amountUb, rate)}/tahun vs ${comparison.toLowerCase()}`;
-  if (amountUb < 0) return `Lebih mahal ${rupiahFromUb(Math.abs(amountUb), rate)}/tahun vs ${comparison.toLowerCase()}`;
-  return `Biaya setara dengan ${comparison.toLowerCase()}`;
-}
-const chartColors: Record<string, string> = { Reaktif: "#ef7666", Preventif: "#f5b84f", Prediktif: "#41d5b3" };
-const parameterLabels: Record<string, string> = {
-  kegagalan_per_unit_tahun: "Kegagalan per unit per tahun",
-  downtime_jam_per_kegagalan: "Downtime per kegagalan",
-  biaya_downtime_per_jam: "Biaya downtime per jam",
-  biaya_perbaikan_darurat: "Perbaikan darurat",
-  biaya_perbaikan_terencana: "Perbaikan terencana",
-  biaya_inspeksi: "Inspeksi per alarm palsu",
-  interval_penggantian_bulan: "Interval penggantian preventif",
-  biaya_penggantian_preventif: "Biaya penggantian preventif",
-  kegagalan_lolos_preventif: "Kegagalan lolos preventif",
-  biaya_sistem: "Biaya sistem prediktif per tahun",
-};
+const percent = (value: number | null) => value == null ? "—" : `${formatNumber(value, 0)}%`;
+const niceLimit = (raw: number) => { const step = 10 ** Math.floor(Math.log10(Math.max(raw, 1))); return Math.ceil(raw / step / 2) * step * 2; };
+
+type LogKind = "official" | "repeat" | "minor" | "false";
+const KIND_LABEL: Record<LogKind, string> = { official: "Kegagalan resmi", repeat: "Kegagalan sama, episode lanjutan", minor: "Kejadian kecil", false: "Alarm palsu" };
 
 export function RoiPage() {
-  const { cursor } = useReplay();
-  const [scenario, setScenario] = useState<ROIRequest["scenario"]>("Dasar");
+  const { cursor, metadata } = useReplay();
+  const [scenario, setScenario] = useState<Scenario>("Dasar");
+  const [costs, setCosts] = useState<Partial<ROICosts>>({});
   const [data, setData] = useState<ROIResponse | null>(null);
   const [alarms, setAlarms] = useState<AlarmRecord[]>([]);
-  const [costs, setCosts] = useState<Partial<ROICosts>>({});
-  const [assumptionsExpanded, setAssumptionsExpanded] = useState(true);
-  const [sensitivityComparison, setSensitivityComparison] = useState<"Reaktif" | "Preventif">("Reaktif");
-  const [costLogHighlighted, setCostLogHighlighted] = useState(false);
+  const [comparison, setComparison] = useState<"Reaktif" | "Preventif">("Reaktif");
+  const [showAllLog, setShowAllLog] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const costLogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let alive = true;
@@ -93,95 +85,217 @@ export function RoiPage() {
     return () => { alive = false; };
   }, [cursor]);
 
+  const rate = data?.rupiah_per_ub ?? 50_000_000;
   const selected = data?.selected;
-  const chartData = useMemo(() => selected ? Object.entries(selected.annual_costs).map(([name, value]) => ({ name, biaya: value, rupiah: rupiahFromUb(value, data?.rupiah_per_ub ?? 50_000_000) })) : [], [selected, data?.rupiah_per_ub]);
-  const sensitivityChartData = useMemo(() => {
+  const c = selected?.costs;
+
+  // Ranking strategi untuk skenario terpilih.
+  const ranking = useMemo(() => selected ? STRATEGIES.map((name) => ({ name, ub: selected.annual_costs[name] })).sort((a, b) => a.ub - b.ub) : [], [selected]);
+  const best = ranking[0];
+
+  // Rincian biaya per strategi (rupiah per tahun).
+  const breakdown = useMemo(() => {
+    if (!c || !data) return [];
+    const { official_recall: recall, false_red_alarms_per_week: fpw } = data.detection_basis;
+    const n = c.kegagalan_per_unit_tahun;
+    const downtime = c.downtime_jam_per_kegagalan * c.biaya_downtime_per_jam;
+    const tp = n * recall, fn = n - tp;
+    const rows: Record<Strategy, Record<string, number>> = {
+      Reaktif: { downtime: n * downtime, darurat: n * c.biaya_perbaikan_darurat },
+      Preventif: { terjadwal: (12 / c.interval_penggantian_bulan) * c.biaya_penggantian_preventif, downtime: n * c.kegagalan_lolos_preventif * downtime, darurat: n * c.kegagalan_lolos_preventif * c.biaya_perbaikan_darurat },
+      Prediktif: { terencana: tp * c.biaya_perbaikan_terencana, downtime: fn * downtime, darurat: fn * c.biaya_perbaikan_darurat, inspeksi: fpw * 52 * c.biaya_inspeksi, sistem: c.biaya_sistem },
+    };
+    return STRATEGIES.map((name) => {
+      const parts = Object.fromEntries(COMPONENTS.map(({ key }) => [key, (rows[name][key] ?? 0) * rate]));
+      return { name, ...parts, total: selected!.annual_costs[name] * rate };
+    });
+  }, [c, data, rate, selected]);
+  const usedComponents = COMPONENTS.filter(({ key }) => breakdown.some((row) => Number((row as unknown as Record<string, number>)[key]) > 0));
+
+  // Perbandingan tiga skenario dalam satu grafik.
+  const scenarioChart = useMemo(() => data ? data.scenarios.map((row) => ({ name: row.name, ...Object.fromEntries(STRATEGIES.map((s) => [s, row.annual_costs[s] * rate])) })) : [], [data, rate]);
+
+  const sensitivity = useMemo(() => {
     if (!data || !selected) return [];
-    const baseline = sensitivityComparison === "Reaktif" ? selected.savings_vs_reactive : selected.savings_vs_preventive;
-    const lowKey = sensitivityComparison === "Reaktif" ? "low_savings_vs_reactive" : "low_savings_vs_preventive";
-    const highKey = sensitivityComparison === "Reaktif" ? "high_savings_vs_reactive" : "high_savings_vs_preventive";
+    const baseline = comparison === "Reaktif" ? selected.savings_vs_reactive : selected.savings_vs_preventive;
     return data.sensitivity.map((item) => {
-      const lowImpact = (item[lowKey] - baseline) * data.rupiah_per_ub;
-      const highImpact = (item[highKey] - baseline) * data.rupiah_per_ub;
-      return {
-        parameter: item.parameter,
-        label: parameterLabels[item.parameter] ?? item.parameter,
-        lowAssumption: item.low_assumption,
-        highAssumption: item.high_assumption,
-        lowImpact,
-        highImpact,
-        impactRange: Math.abs(highImpact - lowImpact),
-      };
-    }).filter((item) => item.impactRange > 0).sort((a, b) => b.impactRange - a.impactRange);
-  }, [data, selected, sensitivityComparison]);
-  const sensitivityAxisLimit = Math.max(1_000_000, ...sensitivityChartData.flatMap((item) => [Math.abs(item.lowImpact), Math.abs(item.highImpact)])) * 1.12;
-  const cheapestStrategy = chartData.reduce<{ name: string; biaya: number } | null>((best, item) => !best || item.biaya < best.biaya ? item : best, null);
-  const newestAlarms = useMemo(() => [...alarms].sort((a, b) => new Date(b.red_started_at ?? b.started_at).getTime() - new Date(a.red_started_at ?? a.started_at).getTime()), [alarms]);
-  const eventCostTotals = useMemo(() => {
-    if (!data) return null;
-    return Object.fromEntries(Object.entries(data.per_failure_costs).map(([strategy, amount]) => [strategy, amount == null ? null : amount * alarms.length])) as Record<"Reaktif" | "Preventif" | "Prediktif", number | null>;
-  }, [alarms.length, data]);
+      const low = (comparison === "Reaktif" ? item.low_savings_vs_reactive : item.low_savings_vs_preventive) - baseline;
+      const high = (comparison === "Reaktif" ? item.high_savings_vs_reactive : item.high_savings_vs_preventive) - baseline;
+      return { parameter: item.parameter, label: parameterLabels[item.parameter] ?? item.parameter, low: low * rate, high: high * rate, lowAssumption: item.low_assumption, highAssumption: item.high_assumption, range: Math.abs(high - low) * rate };
+    }).filter((item) => item.range > 0).sort((a, b) => b.range - a.range);
+  }, [data, selected, comparison, rate]);
+  const sensitivityLimit = useMemo(() => niceLimit(Math.max(1e6, ...sensitivity.flatMap((item) => [Math.abs(item.low), Math.abs(item.high)]))), [sensitivity]);
+
+  // Biaya selama replay: tiap episode Merah diberi biaya menurut kategorinya + biaya tetap prorata.
+  const replay = useMemo(() => {
+    if (!c || !metadata || !cursor) return null;
+    const reactivePerFailure = c.downtime_jam_per_kegagalan * c.biaya_downtime_per_jam + c.biaya_perbaikan_darurat;
+    const seen = new Set<string>();
+    const rows = [...alarms]
+      .sort((a, b) => new Date(a.red_started_at ?? a.started_at).getTime() - new Date(b.red_started_at ?? b.started_at).getTime())
+      .map((alarm) => {
+        let kind: LogKind = alarm.category === "Kejadian kecil" ? "minor" : alarm.category === "Kegagalan resmi" ? "official" : "false";
+        if (kind === "official") {
+          const fresh = alarm.event_ids.filter((id) => !seen.has(id));
+          alarm.event_ids.forEach((id) => seen.add(id));
+          if (!fresh.length) kind = "repeat";
+        }
+        const failure = kind === "official";
+        const cost: Record<Strategy, number> = {
+          Reaktif: failure ? reactivePerFailure : 0,
+          Preventif: failure ? c.kegagalan_lolos_preventif * reactivePerFailure : 0,
+          Prediktif: failure ? c.biaya_perbaikan_terencana : c.biaya_inspeksi,
+        };
+        return { alarm, kind, cost, at: new Date(alarm.red_started_at ?? alarm.started_at).getTime() };
+      });
+    const start = new Date(metadata.start).getTime(), end = new Date(cursor).getTime();
+    const yearMs = 365.25 * 86_400_000;
+    const fixed: Record<Strategy, number> = { Reaktif: 0, Preventif: (12 / c.interval_penggantian_bulan) * c.biaya_penggantian_preventif, Prediktif: c.biaya_sistem };
+    const at = (t: number) => Object.fromEntries(STRATEGIES.map((s) => [s, (rows.filter((r) => r.at <= t).reduce((sum, r) => sum + r.cost[s], 0) + fixed[s] * (t - start) / yearMs) * rate])) as Record<Strategy, number>;
+    const series: ({ t: number } & Record<Strategy, number>)[] = [];
+    for (let t = start; t < end; t += 86_400_000) series.push({ t, ...at(t) });
+    if (end > start) series.push({ t: end, ...at(end) });
+    const totals = at(end);
+    const failures = rows.filter((r) => r.kind === "official").length;
+    return { rows: rows.reverse(), series, totals, failures, inspections: rows.length - failures, days: Math.max(0, (end - start) / 86_400_000) };
+  }, [alarms, c, cursor, metadata, rate]);
+
   const updateCost = (key: keyof ROICosts, raw: string) => {
-    if (raw === "") { setCosts((previous) => { const next = { ...previous }; delete next[key]; return next; }); return; }
-    setCosts((previous) => ({ ...previous, [key]: Number(raw) }));
+    setCosts((previous) => {
+      const next = { ...previous };
+      if (raw === "" || Number.isNaN(Number(raw))) delete next[key]; else next[key] = Number(raw);
+      return next;
+    });
   };
-  const revealReplayCostLog = () => {
-    setCostLogHighlighted(true);
-    costLogRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    costLogRef.current?.focus({ preventScroll: true });
-    window.setTimeout(() => setCostLogHighlighted(false), 2200);
-  };
+  const edited = Object.keys(costs).length > 0;
+  const recommendation = best?.name === "Prediktif"
+    ? "Pasang sistem pemeliharaan prediktif."
+    : best?.name === "Preventif" ? "Pertahankan penggantian terjadwal; sistem prediktif belum menguntungkan." : "Strategi reaktif paling murah pada asumsi ini.";
 
   return <>
-    <PageIntro eyebrow="MAINTENANCE ECONOMICS" title="Simulasi biaya & ROI" description="Ubah asumsi biaya untuk membandingkan biaya tahunan tiga strategi pemeliharaan." actions={<button className="button button-outline" onClick={() => setCosts({})}><RotateCcw size={14} />Reset costs</button>} />
-    <div className={`roi-top-grid ${assumptionsExpanded ? "" : "assumptions-collapsed"}`}><Panel title="Asumsi biaya" subtitle="Satuan biaya dalam unit biaya (UB)" action={<div className="roi-panel-actions"><span className="small-label"><SlidersHorizontal size={14} />DAPAT DIUBAH</span><button className="button button-outline roi-collapse-toggle" aria-expanded={assumptionsExpanded} aria-controls="roi-assumptions-content" onClick={() => setAssumptionsExpanded((expanded) => !expanded)}>{assumptionsExpanded ? <><ChevronUp size={14} />Minimize</> : <><ChevronDown size={14} />Expand</>}</button></div>}>
-      <div id="roi-assumptions-content" hidden={!assumptionsExpanded}>
-      <div className="roi-unit-callout"><span>Nilai konversi ilustratif</span><strong>1 UB = Rp {formatNumber((data?.rupiah_per_ub ?? 50_000_000) / 1_000_000, 0)} juta</strong><small>Asumsi nilai biaya dari laporan proyek</small></div>
-      <div className="scenario-tabs">{(["Batas rendah", "Dasar", "Batas tinggi"] as const).map((item) => <button key={item} className={scenario === item ? "selected" : ""} onClick={() => { setScenario(item); setCosts({}); }}>{scenarioLabels[item]}</button>)}</div>
-      <div className="roi-form-grid">{fields.map(({ key, label, step, suffix }) => <label className="roi-field" key={key}><span>{label}</span><div><input type="number" min="0" step={step} value={costs[key] ?? selected?.costs[key] ?? ""} placeholder={selected ? String(selected.costs[key]) : ""} onChange={(event) => updateCost(key, event.target.value)} /><small>{suffix}</small></div></label>)}</div>
-      <div className="detection-basis"><span className="basis-info"><Calculator size={15} />Metrik deteksi dari status hybrid pada laporan walk-forward</span><span>Recall resmi <strong>{data ? formatNumber(data.detection_basis.official_recall * 100, 0) : "—"}%</strong></span><span>FP Merah <strong>{data ? formatNumber(data.detection_basis.false_red_alarms_per_week, 2) : "—"}</strong> / minggu</span></div>
-      </div>{!assumptionsExpanded && <div className="roi-collapsed-summary">Asumsi disembunyikan · Skenario {scenario}</div>}</Panel><Panel title="Biaya operasional per tahun" subtitle={`Skenario ${scenario} · ${busy ? "menghitung…" : "estimasi biaya"}`} className="roi-chart-panel"><div className="roi-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={chartData} margin={{ top: 8, right: 14, bottom: 4, left: -12 }}><CartesianGrid stroke="#26332f" strokeDasharray="3 5" vertical={false} /><XAxis dataKey="name" tick={{ fill: "#e8efeb", fontSize: 12, fontWeight: 600 }} axisLine={{ stroke: "#53635a" }} tickLine={false} /><YAxis tick={{ fill: "#d0dbd4", fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: "#18211f", border: "1px solid #2b3a35", borderRadius: 12, color: "#eef3f0", fontSize: 13 }} itemStyle={{ color: "#e8efeb" }} labelStyle={{ color: "#c5d2ca", marginBottom: 5 }} formatter={(value) => [`${formatNumber(Number(value), 2)} UB · ${rupiahFromUb(Number(value), data?.rupiah_per_ub ?? 50_000_000)}`, "Biaya tahunan"]} /><Bar dataKey="biaya" radius={[6, 6, 0, 0]}>{chartData.map((item) => <Cell key={item.name} fill={chartColors[item.name]} />)}</Bar></BarChart></ResponsiveContainer></div><p className="roi-currency-note">Penghematan tahunan: {selected ? rupiahFromUb(selected.savings_vs_reactive, data?.rupiah_per_ub ?? 50_000_000) : "—"} vs reaktif | {selected ? rupiahFromUb(selected.savings_vs_preventive, data?.rupiah_per_ub ?? 50_000_000) : "—"} vs preventif</p><div className="roi-highlights"><div><span>ROI vs reaktif</span><strong className={(selected?.roi_vs_reactive_percent ?? 0) >= 0 ? "positive" : "negative"}>{selected ? `${formatNumber(selected.roi_vs_reactive_percent, 1)}%` : "—"}</strong></div><div><span>ROI vs preventif</span><strong className={(selected?.roi_vs_preventive_percent ?? 0) >= 0 ? "positive" : "negative"}>{selected ? `${formatNumber(selected.roi_vs_preventive_percent, 1)}%` : "—"}</strong></div></div></Panel></div>
-    {error && <div className="inline-error">{error}</div>}
-    <Panel title="Ringkasan keputusan" subtitle={`Skenario ${scenario} · nilai biaya ilustratif`} className="roi-decision-panel">
-      <ul className="roi-decision-list">
-        <li><span>Strategi dengan biaya tahunan terendah</span><strong>{cheapestStrategy && data ? `${cheapestStrategy.name} · ${rupiahFromUb(cheapestStrategy.biaya, data.rupiah_per_ub)}/tahun` : "—"}</strong></li>
-        <li><span>Prediktif dibanding Reaktif</span><strong>{selected && data ? savingDecision(selected.savings_vs_reactive, data.rupiah_per_ub, "Reaktif") : "—"}</strong></li>
-        <li><span>Prediktif dibanding Preventif</span><strong>{selected && data ? savingDecision(selected.savings_vs_preventive, data.rupiah_per_ub, "Preventif") : "—"}</strong></li>
-        <li><span>Asumsi paling berpengaruh vs {sensitivityComparison.toLowerCase()}</span><strong>{sensitivityChartData[0] ? `${sensitivityChartData[0].label} · rentang ${formatRupiah(sensitivityChartData[0].impactRange)}` : "Belum ada rentang skenario"}</strong></li>
-      </ul>
-    </Panel>
-    <div className="roi-bottom-grid">
-      <Panel title="Analisis sensitivitas" subtitle={`Dampak pada penghematan tahunan prediktif vs ${sensitivityComparison.toLowerCase()}`} className="roi-sensitivity-panel">
-        <div className="sensitivity-comparison-tabs" role="group" aria-label="Pilih pembanding sensitivitas">
-          {(["Reaktif", "Preventif"] as const).map((item) => <button key={item} className={sensitivityComparison === item ? "selected" : ""} onClick={() => setSensitivityComparison(item)}>Vs {item}</button>)}
+    <PageIntro
+      title="Biaya & ROI"
+      description={`Biaya tahunan satu unit kompresor untuk tiga strategi pemeliharaan. 1 UB = biaya satu perbaikan terencana = ${rupiah(rate)}.`}
+      actions={<button className="button button-outline" onClick={() => setCosts({})} disabled={!edited}><RotateCcw size={14} />Kembali ke asumsi {scenario.toLowerCase()}</button>}
+    />
+    {error && <div className="inline-error" style={{ marginBottom: 16 }}>{error}</div>}
+
+    <section className={`decision-hero ${best && best.name !== "Prediktif" ? "warn" : ""}`} aria-label="Rekomendasi">
+      <div className="decision-main">
+        <h2>{best ? `Rekomendasi: ${best.name}` : "Rekomendasi: menghitung"}</h2>
+        <p>{best ? `Skenario ${scenario.toLowerCase()}${edited ? " dengan perubahan" : ""}. ${recommendation} Biaya ${rupiah(best.ub * rate)} per tahun, termurah dari tiga strategi.` : "Menghitung…"}</p>
+        <div className="segmented" role="group" aria-label="Skenario asumsi">{SCENARIOS.map((item) => <button key={item} className={scenario === item ? "selected" : ""} aria-pressed={scenario === item} onClick={() => { setScenario(item); setCosts({}); }}>{item}</button>)}</div>
+      </div>
+      <div className="decision-stats">
+        <div className="decision-stat"><span className="label">Hemat dibanding reaktif</span><strong className={selected && selected.savings_vs_reactive < 0 ? "negative" : ""}>{selected ? rupiah(selected.savings_vs_reactive * rate) : "—"}</strong><small>per tahun, ROI {percent(selected?.roi_vs_reactive_percent ?? null)}</small></div>
+        <div className="decision-stat"><span className="label">Hemat dibanding preventif</span><strong className={selected && selected.savings_vs_preventive < 0 ? "negative" : ""}>{selected ? rupiah(selected.savings_vs_preventive * rate) : "—"}</strong><small>per tahun, ROI {percent(selected?.roi_vs_preventive_percent ?? null)}</small></div>
+        <div className="decision-stat"><span className="label">Asumsi paling menentukan</span><strong className="text-stat">{sensitivity[0]?.label ?? "—"}</strong><small>{sensitivity[0] ? `menggeser penghematan hingga ${rupiah(sensitivity[0].range)}` : "—"}</small></div>
+      </div>
+    </section>
+
+    <div className="roi-assumptions">
+      <Panel title="Asumsi biaya" subtitle="Nilai tabel asumsi laporan. Ubah untuk mencoba kondisi lain.">
+        <div className="roi-form-grid five">{fields.map(({ key, label, step, suffix }) => {
+          const base = c?.[key];
+          const shown = costs[key] ?? (base == null ? "" : Number(base.toFixed(2)));
+          return <label className={`roi-field ${key in costs ? "edited" : ""}`} key={key}><span>{label}</span><div className="roi-input"><input type="number" min="0" step={step} value={shown} onChange={(event) => updateCost(key, event.target.value)} /><small>{suffix}</small></div></label>;
+        })}</div>
+        <div className="detection-basis">
+          <span>Kegagalan resmi terdeteksi <strong>{data ? `${formatNumber(data.detection_basis.official_recall * 100, 0)}%` : "—"}</strong></span>
+          <span>Alarm Merah tanpa kegagalan resmi <strong>{data ? `${formatNumber(data.detection_basis.false_red_alarms_per_week, 2)}/minggu` : "—"}</strong></span>
         </div>
-        {sensitivityChartData.length > 0 ? <div className="roi-sensitivity-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={sensitivityChartData} layout="vertical" margin={{ top: 8, right: 12, bottom: 20, left: 4 }} barGap={2}>
-          <CartesianGrid stroke="#26332f" strokeDasharray="3 5" horizontal={false} />
-          <XAxis type="number" domain={[-sensitivityAxisLimit, sensitivityAxisLimit]} tick={{ fill: "#aab8b0", fontSize: 10 }} tickFormatter={formatRupiahAxis} axisLine={{ stroke: "#53635a" }} tickLine={false} />
-          <YAxis type="category" dataKey="label" width={154} tick={{ fill: "#d0dbd4", fontSize: 10 }} axisLine={false} tickLine={false} />
-          <ReferenceLine x={0} stroke="#89978f" strokeWidth={1.5} />
-          <Tooltip contentStyle={{ background: "#18211f", border: "1px solid #2b3a35", borderRadius: 12, color: "#eef3f0", fontSize: 12 }} itemStyle={{ color: "#e8efeb" }} labelStyle={{ color: "#c5d2ca", marginBottom: 5 }} formatter={(value, name, item) => { const row = item.payload as (typeof sensitivityChartData)[number]; const assumption = name === "Batas rendah" ? row.lowAssumption : row.highAssumption; const suffix = fields.find((field) => field.key === row.parameter)?.suffix ?? ""; return [`${formatSignedRupiah(Number(value))} · asumsi ${formatNumber(assumption, 2)} ${suffix}`, String(name)]; }} />
-          <Bar dataKey="lowImpact" name="Batas rendah" fill="#f5b84f" radius={[0, 4, 4, 0]} barSize={8} />
-          <Bar dataKey="highImpact" name="Batas tinggi" fill="#41d5b3" radius={[0, 4, 4, 0]} barSize={8} />
-        </BarChart></ResponsiveContainer></div> : <div className="empty-state sensitivity-empty">Tidak ada perubahan penghematan pada rentang skenario ini.</div>}
-        <div className="sensitivity-legend"><span><i className="low" />Batas rendah</span><span><i className="high" />Batas tinggi</span></div>
-        <p className="sensitivity-explanation">Batang menunjukkan perubahan penghematan dari nilai skenario yang dipilih. Ke kanan berarti penghematan bertambah; ke kiri berarti berkurang. Asumsi lain tetap. Parameter yang nilainya sama pada batas rendah dan tinggi tidak ditampilkan.</p>
-      </Panel>
-      <Panel title="Titik impas" subtitle="Kondisi ketika ROI terhadap reaktif mencapai 0%">
-        <div className="break-even-list">{data?.break_even.map((item) => <div className="break-even-row" key={item.parameter}><span>{parameterLabels[item.parameter] ?? item.parameter}</span><div className="break-even-value">{item.titik_impas == null ? <strong>Tidak tercapai dalam rentang uji</strong> : item.parameter === "kegagalan_per_unit_tahun" ? <strong>{formatNumber(item.titik_impas, 3)} kejadian/unit/tahun</strong> : <><strong>{formatNumber(item.titik_impas, 3)} UB{item.parameter === "biaya_sistem" ? "/tahun" : ""}</strong><small>≈ {rupiahFromUb(item.titik_impas, data?.rupiah_per_ub ?? 50_000_000)}{item.parameter === "biaya_sistem" ? "/tahun" : ""}</small><button className="button button-outline break-even-log-link" onClick={revealReplayCostLog}><ArrowDown size={13} />View replay cost log</button></>}</div></div>)}</div>
+        <p className="muted-footnote">Kinerja deteksi dari validasi walk-forward. Angka rupiah adalah ilustrasi, bukan biaya operasional aktual.</p>
       </Panel>
     </div>
-    <div className="note-card"><Calculator size={18} /><div><strong>Simulasi berbasis asumsi, bukan harga operasional aktual</strong><p>Dasar perhitungan alarm mengikuti laporan. Angka rupiah dihitung dari UB sebagai ilustrasi; ubah asumsi biaya operasional sebelum memakai angka ini untuk keputusan investasi.</p></div><span>1 UB = {rupiahFromUb(1, data?.rupiah_per_ub ?? 50_000_000)}</span></div>
-    <div id="roi-replay-cost-log" ref={costLogRef} className="roi-cost-log-anchor" tabIndex={-1}>
-    <Panel title="Log estimasi biaya selama replay" subtitle="Alarm Merah yang sudah dilewati posisi replay saat ini" className={`roi-log-panel ${costLogHighlighted ? "is-highlighted" : ""}`}>
-      <div className="roi-replay-totals-label">Total estimasi untuk {alarms.length} alarm yang sudah dilewati</div>
-      {eventCostTotals && <div className="roi-replay-totals">{(["Reaktif", "Preventif", "Prediktif"] as const).map((strategy) => { const amount = eventCostTotals[strategy]; return <div className={`roi-replay-total ${strategy.toLowerCase()}`} key={strategy}><span>{strategy}</span><strong>{amount == null ? "—" : `${formatNumber(amount, 2)} UB`}</strong><small>{amount == null || !data ? "Belum dapat dihitung" : rupiahFromUb(amount, data.rupiah_per_ub)}</small></div>; })}</div>}
-      <div className="table-wrap roi-failure-log-wrap"><table className="data-table roi-failure-log"><thead><tr><th>Waktu alarm Merah</th><th>Durasi</th><th>Pemicu</th><th>Reaktif</th><th>Preventif</th><th>Prediktif</th></tr></thead><tbody>
-        {newestAlarms.map((alarm) => <tr key={alarm.id}><td>{new Date(alarm.red_started_at ?? alarm.started_at).toLocaleString("id-ID", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</td><td>{formatNumber(alarm.duration_minutes, 0)} menit</td><td><strong>{alarm.trigger ?? "-"}</strong></td>{(["Reaktif", "Preventif", "Prediktif"] as const).map((strategy) => { const amount = data?.per_failure_costs[strategy]; return <td className="roi-log-cost" key={strategy}><strong>{amount == null ? "—" : `${formatNumber(amount, 2)} UB`}</strong><small>{amount == null || !data ? "Belum dapat dihitung" : rupiahFromUb(amount, data.rupiah_per_ub)}</small></td>; })}</tr>)}
-        {!alarms.length && <tr><td className="roi-log-empty" colSpan={6}>Belum ada alarm Merah yang dilewati replay.</td></tr>}
-      </tbody></table></div>
-      <p className="sensitivity-explanation">Baris muncul dari episode alarm Merah pada data replay sampai posisi saat ini dan mengikuti filter waktu replay. Dataset replay tidak menyediakan label kegagalan aktual per menit, jadi alarm Merah dipakai sebagai kejadian pemicu estimasi, bukan bukti mesin benar-benar gagal. Biaya per baris adalah biaya tahunan tiap strategi dibagi asumsi kegagalan per tahun; angka ini simulasi, bukan tagihan aktual.</p>
+
+    <div className="roi-pair">
+      <Panel title="Dari mana biaya tiap strategi" subtitle={`Rincian biaya per tahun, skenario ${scenario.toLowerCase()}${busy ? ", menghitung…" : ""}`}>
+        <div className="chart-tall"><ResponsiveContainer width="100%" height="100%"><BarChart data={breakdown} margin={{ top: 12, right: 8, bottom: 6, left: 4 }} barCategoryGap="28%">
+          <CartesianGrid stroke={chartTheme.grid} vertical={false} />
+          <XAxis dataKey="name" axisLine={{ stroke: chartTheme.axis }} tickLine={false} height={46} tick={({ x, y, payload }) => { const row = breakdown.find((r) => r.name === payload.value); return <g transform={`translate(${x},${y})`}><text dy={16} textAnchor="middle" fill={chartTheme.label} fontSize={13} fontWeight={700}>{payload.value}</text><text dy={34} textAnchor="middle" fill={chartTheme.tick} fontSize={12}>{row ? rupiah(row.total) : ""}</text></g>; }} />
+          <YAxis tick={{ fill: chartTheme.tick, fontSize: 12 }} axisLine={false} tickLine={false} width={56} tickFormatter={(v: number) => rupiahShort(v)} />
+          <Tooltip cursor={{ fill: chartTheme.cursorFill }} contentStyle={chartTheme.tooltip} labelStyle={chartTheme.tooltipLabel} itemStyle={chartTheme.tooltipItem} formatter={(value, name) => [rupiah(Number(value)), String(name)]} />
+          {usedComponents.map(({ key, label, color }, index) => <Bar isAnimationActive={false} key={key} dataKey={key} name={label} stackId="cost" fill={token(color)} radius={index === usedComponents.length - 1 ? [8, 8, 0, 0] : 0} maxBarSize={110} />)}
+        </BarChart></ResponsiveContainer></div>
+        <div className="legend-chips">{usedComponents.map(({ key, label, color }) => <span className="legend-chip" key={key}><i style={{ background: cssVar(color) }} />{label}</span>)}</div>
+        <p className="muted-footnote">Biaya reaktif didominasi downtime: {c ? `${formatNumber(c.downtime_jam_per_kegagalan, 1)} jam × ${rupiah(c.biaya_downtime_per_jam * rate)}/jam per kegagalan` : "—"}. Prediktif membayar perbaikan terencana, inspeksi alarm, dan biaya sistem, tetapi menghindari downtime.</p>
+      </Panel>
+
+      <Panel title="Apakah rekomendasi berubah antar skenario?" subtitle="Biaya per tahun di tiga skenario tabel asumsi, tanpa perubahan input">
+        <div className="chart-medium"><ResponsiveContainer width="100%" height="100%"><BarChart data={scenarioChart} margin={{ top: 10, right: 8, bottom: 4, left: 4 }} barCategoryGap="22%" barGap={3}>
+          <CartesianGrid stroke={chartTheme.grid} vertical={false} />
+          <XAxis dataKey="name" axisLine={{ stroke: chartTheme.axis }} tickLine={false} tick={({ x, y, payload }) => <text x={x} y={y + 16} textAnchor="middle" fill={payload.value === scenario ? chartTheme.label : chartTheme.tick} fontSize={13} fontWeight={payload.value === scenario ? 700 : 500}>{payload.value}{payload.value === scenario ? " (dipilih)" : ""}</text>} />
+          <YAxis tick={{ fill: chartTheme.tick, fontSize: 12 }} axisLine={false} tickLine={false} width={56} tickFormatter={(v: number) => rupiahShort(v)} />
+          <Tooltip cursor={{ fill: chartTheme.cursorFill }} contentStyle={chartTheme.tooltip} labelStyle={chartTheme.tooltipLabel} itemStyle={chartTheme.tooltipItem} formatter={(value, name) => [rupiah(Number(value)), String(name)]} />
+          {STRATEGIES.map((s) => <Bar isAnimationActive={false} key={s} dataKey={s} fill={token(STRATEGY_TOKENS[s])} radius={[6, 6, 0, 0]} maxBarSize={34}>{scenarioChart.map((row) => <Cell key={row.name} fillOpacity={row.name === scenario ? 1 : 0.4} />)}</Bar>)}
+        </BarChart></ResponsiveContainer></div>
+        <div className="legend-chips">{STRATEGIES.map((s) => <span className="legend-chip" key={s}><i style={{ background: cssVar(STRATEGY_TOKENS[s]) }} />{s}</span>)}</div>
+        <p className="muted-footnote">{data ? data.scenarios.map((row) => {
+          const winner = STRATEGIES.reduce((a, b) => row.annual_costs[a] <= row.annual_costs[b] ? a : b);
+          return `${row.name}: ${winner.toLowerCase()} termurah`;
+        }).join("; ") : ""}. Grafik ini memakai nilai tabel asumsi tanpa perubahan input.</p>
+      </Panel>
+    </div>
+
+    <div className="roi-pair">
+      <Panel title="Biaya kumulatif selama replay" subtitle={replay ? `${formatNumber(replay.days, 0)} hari sampai ${formatTimestamp(cursor)}, ${replay.failures} kegagalan resmi, ${replay.inspections} alarm Merah lain` : "Memuat"}>
+        <div className="chart-medium"><ResponsiveContainer width="100%" height="100%"><LineChart data={replay?.series ?? []} margin={{ top: 10, right: 12, bottom: 4, left: 4 }}>
+          <CartesianGrid stroke={chartTheme.grid} vertical={false} />
+          <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} scale="time" tickFormatter={(t: number) => new Date(t).toLocaleDateString("id-ID", { day: "2-digit", month: "short" })} tick={{ fill: chartTheme.tick, fontSize: 12 }} axisLine={{ stroke: chartTheme.axis }} tickLine={false} minTickGap={40} />
+          <YAxis tick={{ fill: chartTheme.tick, fontSize: 12 }} axisLine={false} tickLine={false} width={56} tickFormatter={(v: number) => rupiahShort(v)} />
+          <Tooltip contentStyle={chartTheme.tooltip} labelStyle={chartTheme.tooltipLabel} itemStyle={chartTheme.tooltipItem} labelFormatter={(t) => new Date(Number(t)).toLocaleDateString("id-ID", { dateStyle: "medium" })} formatter={(value, name) => [rupiah(Number(value)), String(name)]} />
+          {STRATEGIES.map((s) => <Line key={s} type="stepAfter" dataKey={s} stroke={token(STRATEGY_TOKENS[s])} strokeWidth={2.4} dot={false} isAnimationActive={false} />)}
+        </LineChart></ResponsiveContainer></div>
+        <div className="legend-chips">{STRATEGIES.map((s) => <span className="legend-chip" key={s}><i style={{ background: cssVar(STRATEGY_TOKENS[s]) }} />{s} <strong>{replay ? rupiah(replay.totals[s]) : "—"}</strong></span>)}</div>
+        <p className="muted-footnote">Setiap lonjakan adalah satu kegagalan resmi. Garis prediktif naik pelan karena hanya membayar perbaikan terencana, inspeksi, dan biaya sistem.</p>
+      </Panel>
+
+      <Panel title="Sensitivitas" subtitle={`Perubahan penghematan dibanding ${comparison.toLowerCase()} jika satu asumsi diganti ke batas rendah atau tinggi`} action={<div className="segmented" role="group" aria-label="Pembanding">{(["Reaktif", "Preventif"] as const).map((item) => <button key={item} className={comparison === item ? "selected" : ""} aria-pressed={comparison === item} onClick={() => setComparison(item)}>{item}</button>)}</div>}>
+        {sensitivity.length ? <>
+          <div className="chart-medium"><ResponsiveContainer width="100%" height="100%"><BarChart data={sensitivity} layout="vertical" margin={{ top: 4, right: 12, bottom: 4, left: 0 }} barGap={3}>
+            <CartesianGrid stroke={chartTheme.grid} horizontal={false} />
+            <XAxis type="number" domain={[-sensitivityLimit, sensitivityLimit]} ticks={[-sensitivityLimit, -sensitivityLimit / 2, 0, sensitivityLimit / 2, sensitivityLimit]} tick={{ fill: chartTheme.tick, fontSize: 12 }} tickFormatter={(v: number) => rupiahShort(v, true)} axisLine={{ stroke: chartTheme.axis }} tickLine={false} />
+            <YAxis type="category" dataKey="label" width={170} tick={{ fill: chartTheme.label, fontSize: 12.5 }} axisLine={false} tickLine={false} />
+            <ReferenceLine x={0} stroke={chartTheme.axis} />
+            <Tooltip cursor={{ fill: chartTheme.cursorFill }} contentStyle={chartTheme.tooltip} labelStyle={chartTheme.tooltipLabel} itemStyle={chartTheme.tooltipItem} formatter={(value, name, item) => { const row = item.payload as (typeof sensitivity)[number]; const assumption = name === "Batas rendah" ? row.lowAssumption : row.highAssumption; const suffix = fields.find((field) => field.key === row.parameter)?.suffix ?? ""; return [`${rupiahShort(Number(value), true)} (nilai ${formatNumber(assumption, 2)} ${suffix})`, String(name)]; }} />
+            <Legend verticalAlign="bottom" iconType="square" wrapperStyle={{ fontSize: 12.5, color: chartTheme.tick, paddingTop: 8 }} />
+            <Bar isAnimationActive={false} dataKey="low" name="Batas rendah" fill={token("--color-series-preventif")} radius={3} barSize={10} />
+            <Bar isAnimationActive={false} dataKey="high" name="Batas tinggi" fill={token("--color-accent")} radius={3} barSize={10} />
+          </BarChart></ResponsiveContainer></div>
+          <p className="muted-footnote">Ke kanan berarti penghematan bertambah. Asumsi lain tetap pada skenario {scenario.toLowerCase()}.</p>
+        </> : <div className="empty-state"><strong>Tidak ada perubahan</strong><p>Semua asumsi sudah sama dengan batas skenario.</p></div>}
+      </Panel>
+    </div>
+
+    <div className="roi-breakeven">
+      <Panel title="Titik impas" subtitle="Nilai saat prediktif sama mahal dengan reaktif">
+        <div className="break-even-list horizontal">{data?.break_even.map((item) => {
+          const isCount = item.parameter === "kegagalan_per_unit_tahun";
+          const unit = item.parameter === "biaya_sistem" ? "/tahun" : "";
+          return <div className="break-even-row" key={item.parameter}>
+            <span>{parameterLabels[item.parameter] ?? item.parameter}</span>
+            {item.titik_impas == null
+              ? <strong className="text">{item.keterangan === "selalu_negatif" ? "Prediktif selalu lebih mahal" : "Prediktif tetap lebih hemat berapa pun nilainya"}</strong>
+              : <><strong>{isCount ? `${formatNumber(item.titik_impas, 2)} kegagalan/tahun` : `${rupiah(item.titik_impas * rate)}${unit}`}</strong>
+                <small>Sekarang {isCount ? formatNumber(item.nilai_sekarang, 2) : `${rupiah(item.nilai_sekarang * rate)}${unit}`}. {isCount ? `Prediktif tetap hemat selama kegagalan di atas ${formatNumber(item.titik_impas, 2)} per tahun` : `Aman sampai ${formatNumber(item.titik_impas / Math.max(item.nilai_sekarang, 1e-9), 0)}× nilai sekarang`}</small></>}
+          </div>;
+        })}</div>
+      </Panel>
+    </div>
+
+    <Panel className="roi-log-panel" title="Rincian biaya per alarm Merah" subtitle="Kategori dari label historis 16 kejadian. Hanya episode pertama tiap kegagalan resmi dihitung sebagai kegagalan.">
+      {replay && <>
+        <div className="table-wrap"><table className="data-table"><thead><tr><th>Status Merah mulai</th><th>Kategori</th><th>Durasi</th><th className="right">Reaktif</th><th className="right">Preventif</th><th className="right">Prediktif</th></tr></thead><tbody>
+          {(showAllLog ? replay.rows : replay.rows.slice(0, 6)).map(({ alarm, kind, cost }) => <tr key={alarm.id}>
+            <td><strong>{formatTimestamp(alarm.red_started_at ?? alarm.started_at)}</strong><small>Pemicu {alarm.trigger ?? "—"}</small></td>
+            <td><span className={`category-tag category-${kind}`}>{KIND_LABEL[kind]}</span>{alarm.event_ids.length > 0 && <small>{alarm.event_ids.join(", ")}</small>}</td>
+            <td>{formatNumber(alarm.duration_minutes, 0)} menit</td>
+            {STRATEGIES.map((strategy) => <td className="right" key={strategy}><strong>{cost[strategy] === 0 ? "—" : rupiah(cost[strategy] * rate)}</strong></td>)}
+          </tr>)}
+          {!replay.rows.length && <tr><td colSpan={6}><div className="empty-state"><strong>Belum ada alarm Merah</strong><p>Putar replay sampai status mencapai Merah.</p></div></td></tr>}
+        </tbody></table></div>
+        {replay.rows.length > 6 && <button className="button button-outline log-toggle" onClick={() => setShowAllLog(!showAllLog)}>{showAllLog ? "Tampilkan 6 terbaru" : `Tampilkan semua (${replay.rows.length})`}</button>}
+      </>}
     </Panel>
-    </div>
   </>;
 }

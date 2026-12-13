@@ -39,7 +39,7 @@ def _prepare_cache(bundle: DataBundle) -> None:
         title = "[KRITIS] Status kompresor MetroPT-3 Merah"
         body = (
             "Peringatan dini: status kompresor mencapai Merah.\n"
-            f"Waktu: {stamp:%d %b %Y %H:%M} WIB\n"
+            f"Waktu: {stamp:%d %b %Y %H:%M} (waktu lokal Porto)\n"
             f"Pemicu: {trigger or '-'}\n"
             f"Sensor: {sensor_values or 'Tidak tersedia'}\n\n"
             "Periksa kondisi kompresor dan jadwalkan tindak lanjut."
@@ -75,6 +75,23 @@ def _prepare_cache(bundle: DataBundle) -> None:
             ))
 
 
+EVENT_MARGIN = pd.Timedelta(hours=2)  # Sama dengan MARGIN di evaluasi model: alarm 2 jam sebelum kejadian dihitung kena.
+
+
+def classify_red_episode(frame: pd.DataFrame, red_start: pd.Timestamp, end: pd.Timestamp) -> tuple[str | None, list[str]]:
+    """Kategori episode Merah menurut label historis: kegagalan resmi, kejadian kecil, atau alarm palsu."""
+    if "event_id" not in frame.columns:
+        return None, []
+    window = frame.loc[red_start:end + EVENT_MARGIN]
+    labelled = window.loc[window["event_id"].notna() & window["event_id"].astype(str).ne("")]
+    event_ids = sorted(set(labelled["event_id"].astype(str)))
+    if not event_ids:
+        return "Alarm palsu", []
+    if "official" in labelled.columns and labelled["official"].fillna(False).astype(bool).any():
+        return "Kegagalan resmi", event_ids
+    return "Kejadian kecil", event_ids
+
+
 def build_alarms(bundle: DataBundle, through: str | pd.Timestamp) -> list[AlarmRecord]:
     _prepare_cache(bundle)
     end = pd.Timestamp(through).floor("min")
@@ -92,8 +109,13 @@ def build_alarms(bundle: DataBundle, through: str | pd.Timestamp) -> list[AlarmR
             red_trigger = bundle.frame.at[red_start, "pemicu_final"]
             if pd.notna(red_trigger):
                 trigger = red_trigger
+        category, event_ids = (
+            classify_red_episode(bundle.frame, red_start, visible_end) if pd.notna(red_start) else (None, [])
+        )
         visible.append(alarm.model_copy(update={
             "trigger": trigger,
+            "category": category,
+            "event_ids": event_ids,
             "ended_at": visible_end.to_pydatetime(),
             "duration_minutes": max(1, int((visible_end - start).total_seconds() // 60) + 1),
             "highest_status": highest,

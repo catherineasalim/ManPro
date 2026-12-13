@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Download, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { PageIntro } from "../../components/shared/PageIntro";
 import { Panel } from "../../components/shared/Panel";
 import { TelemetryChart } from "../../components/charts/TelemetryChart";
@@ -9,11 +9,15 @@ import { useReplay } from "../../app/ReplayContext";
 import type { TelemetryPoint } from "../../types/api";
 
 const defaultSignals = ["TP2", "TP3", "Oil_temperature", "Motor_current"];
+const signalNames: Record<string, string> = { TP2: "Tekanan intake (TP2)", TP3: "Tekanan discharge (TP3)", Oil_temperature: "Suhu oli", Motor_current: "Arus motor" };
+const signalUnits: Record<string, string> = { TP2: "bar", TP3: "bar", Oil_temperature: "°C", Motor_current: "A" };
 
 function defaultRange(cursor: string, earliest?: string) {
-  const end = new Date(cursor);
+  // 6 jam sebelum posisi replay. Di awal data (kurang dari 6 jam tersedia), pakai 6 jam pertama.
+  const window = 6 * 60 * 60_000;
   const minimum = earliest ? new Date(earliest).getTime() : Number.NEGATIVE_INFINITY;
-  const start = new Date(Math.max(end.getTime() - 6 * 60 * 60_000, minimum));
+  const end = new Date(Math.max(new Date(cursor).getTime(), minimum + window));
+  const start = new Date(Math.max(end.getTime() - window, minimum));
   const startInput = localInputValue(start);
   const endInput = localInputValue(end);
   return { startInput, endInput, start: asIso(startInput), end: asIso(endInput) };
@@ -30,13 +34,15 @@ export function TelemetryPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Rentang mengikuti posisi replay sampai pengguna memilih rentang sendiri.
+  const [manual, setManual] = useState(false);
   useEffect(() => {
-    if (!cursor || applied) return;
+    if (!cursor || manual) return;
     const range = defaultRange(cursor, metadata?.start);
     setFrom(range.startInput);
     setTo(range.endInput);
     setApplied({ start: range.start, end: range.end });
-  }, [cursor, applied, metadata]);
+  }, [cursor, manual, metadata]);
 
   useEffect(() => {
     if (!applied) return;
@@ -51,10 +57,12 @@ export function TelemetryPage() {
 
   const apply = () => {
     if (!from || !to) return;
+    setManual(true);
     setApplied({ start: asIso(from), end: asIso(to) });
   };
   const resetRange = () => {
     if (!cursor) return;
+    setManual(false);
     const range = defaultRange(cursor, metadata?.start);
     setFrom(range.startInput);
     setTo(range.endInput);
@@ -63,18 +71,17 @@ export function TelemetryPage() {
   const rangeLabel = applied ? `${new Date(applied.start).toLocaleString("id-ID")} — ${new Date(applied.end).toLocaleString("id-ID")}` : "Pilih rentang waktu";
   const last = points.at(-1);
   return <>
-    <PageIntro eyebrow="TELEMETRY EXPLORER" title="Data telemetri" description="Jelajahi tekanan, suhu, dan arus motor pada data historis kompresor." actions={<button className="button button-outline" onClick={resetRange} disabled={!cursor}><RotateCcw size={14} />Reset range</button>} />
-    <Panel title="Filter waktu" subtitle={rangeLabel} action={<span className="small-label"><SlidersHorizontal size={14} />FILTER AKTIF</span>}>
-      <div className="filter-row telemetry-filter-row"><label>Dari<input type="datetime-local" value={from} onChange={(event) => setFrom(event.target.value)} /></label><label>Sampai<input type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} /></label><button className="button button-primary" onClick={apply}>Apply time range</button><span className="filter-count">{busy ? "Loading…" : `${formatNumber(total, 0)} titik data${downsampled ? " · disampling" : ""}`}</span></div>
+    <PageIntro title="Telemetri" description="Tekanan, suhu oli, dan arus motor per menit. Tarik batang di bawah grafik untuk memperbesar rentang." actions={<button className="button button-outline" onClick={resetRange} disabled={!cursor}><RotateCcw size={14} />6 jam terakhir</button>} />
+    <Panel title="Rentang waktu" subtitle={rangeLabel}>
+      <div className="telemetry-filter-row"><label>Dari<input type="datetime-local" value={from} onChange={(event) => setFrom(event.target.value)} /></label><label>Sampai<input type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} /></label><button className="button button-primary" onClick={apply}>Terapkan</button><span className="filter-count">{busy ? "Memuat…" : `${formatNumber(total, 0)} titik${downsampled ? ", diringkas" : ""}`}</span></div>
     </Panel>
     {error && <div className="inline-error">{error}</div>}
-    <div className="chart-grid two-columns telemetry-chart-grid">
-      <Panel title="Tekanan udara" subtitle="TP2 · intake  |  TP3 · discharge" className="chart-panel"><TelemetryChart data={points} signals={["TP2", "TP3"]} cursor={cursor} unit="bar" /><div className="chart-legend"><span><i style={{ background: "#f6b64b" }} />TP2</span><span><i style={{ background: "#3dd6b5" }} />TP3</span></div></Panel>
-      <Panel title="Suhu & arus motor" subtitle="Oil temperature · Motor current" className="chart-panel"><TelemetryChart data={points} signals={["Oil_temperature", "Motor_current"]} cursor={cursor} /><div className="chart-legend"><span><i style={{ background: "#f17967" }} />Suhu oli · °C</span><span><i style={{ background: "#8d9bff" }} />Arus motor · A</span></div></Panel>
+    <div className="chart-grid two-columns">
+      <Panel title="Tekanan udara" subtitle="bar" className="chart-panel"><TelemetryChart data={points} signals={["TP2", "TP3"]} cursor={cursor} unit="bar" /><div className="chart-legend"><span><i style={{ background: "var(--color-series-tp2)" }} />TP2, intake</span><span><i style={{ background: "var(--color-series-tp3)" }} />TP3, discharge</span></div></Panel>
+      <Panel title="Suhu oli dan arus motor" className="chart-panel"><TelemetryChart data={points} signals={["Oil_temperature", "Motor_current"]} cursor={cursor} /><div className="chart-legend"><span><i style={{ background: "var(--color-series-oil)" }} />Suhu oli, °C</span><span><i style={{ background: "var(--color-series-motor)" }} />Arus motor, A</span></div></Panel>
     </div>
-    <Panel title="Pembacaan terakhir pada rentang" subtitle={last ? new Date(last.timestamp).toLocaleString("id-ID") : "Belum ada titik pada rentang ini"}>
-      <div className="reading-row">{defaultSignals.map((signal) => <div className="reading-cell" key={signal}><span>{signal.replace("_", " ")}</span><strong>{formatNumber(typeof last?.values[signal] === "number" ? last.values[signal] as number : null, 2)}</strong></div>)}</div>
+    <Panel title="Pembacaan terakhir" subtitle={last ? new Date(last.timestamp).toLocaleString("id-ID") : "Belum ada data pada rentang ini"}>
+      <div className="reading-row">{defaultSignals.map((signal) => <div className="reading-cell" key={signal}><span>{signalNames[signal]}</span><strong>{formatNumber(typeof last?.values[signal] === "number" ? last.values[signal] as number : null, 2)}<small>{signalUnits[signal]}</small></strong></div>)}</div>
     </Panel>
-    <div className="chart-note"><span className="note-mark">i</span><p>Tarik seleksi di bagian bawah grafik untuk zoom rentang. Garis amber menunjukkan posisi replay saat ini. Maksimal 1.200 titik dikirim untuk menjaga grafik tetap ringan.</p><span><Download size={14} /> Parquet historis</span></div>
   </>;
 }

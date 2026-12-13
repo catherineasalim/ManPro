@@ -76,6 +76,8 @@ export interface AlarmRecord {
   red_started_at: string | null;
   trigger: string | null;
   sensors: Record<string, number | boolean | null>;
+  category: "Kegagalan resmi" | "Kejadian kecil" | "Alarm palsu" | null;
+  event_ids: string[];
 }
 
 export interface NotificationRecord {
@@ -113,8 +115,8 @@ export interface ROIScenario {
   annual_costs: Record<"Reaktif" | "Preventif" | "Prediktif", number>;
   savings_vs_reactive: number;
   savings_vs_preventive: number;
-  roi_vs_reactive_percent: number;
-  roi_vs_preventive_percent: number;
+  roi_vs_reactive_percent: number | null;
+  roi_vs_preventive_percent: number | null;
 }
 
 export interface ROIResponse {
@@ -131,6 +133,5 @@ export interface ROIResponse {
     low_savings_vs_preventive: number;
     high_savings_vs_preventive: number;
   }[];
-  break_even: { parameter: string; nilai_sekarang: number; titik_impas: number | null }[];
-  per_failure_costs: Record<"Reaktif" | "Preventif" | "Prediktif", number | null>;
+  break_even: { parameter: string; nilai_sekarang: number; titik_impas: number | null; keterangan: "impas" | "selalu_positif" | "selalu_negatif" }[];
 }

@@ -9,6 +9,8 @@ import pandas as pd
 
 from app.core.config import METADATA_PATH, ONLINE_PATH, PREDICTION_PATH, SENSOR_FIELDS
 
+EVENT_FIELDS = ("event_id", "official")
+
 
 class DataUnavailableError(RuntimeError):
     pass
@@ -49,6 +51,9 @@ def load_data() -> DataBundle:
     if missing:
         raise DataUnavailableError(f"Kolom sensor tidak ditemukan: {', '.join(missing)}")
     columns = [name for name in SENSOR_FIELDS if name in online.columns]
+    # Label kejadian historis (16 kejadian, 4 kegagalan resmi). Hanya dipakai untuk analisis biaya replay,
+    # tidak dikirim sebagai nilai sensor.
+    columns += [name for name in EVENT_FIELDS if name in online.columns]
     combined = online[columns].join(prediction, how="left", rsuffix="_prediction")
     combined["status_final"] = combined.get("status_final", pd.Series(index=combined.index, dtype=object)).fillna("Abu-abu")
     combined["pemicu_final"] = combined.get("pemicu_final", pd.Series(index=combined.index, dtype=object)).fillna("-")

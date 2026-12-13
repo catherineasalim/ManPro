@@ -75,8 +75,38 @@ def test_notification_sent_only_when_status_steps_up():
         index=pd.date_range("2020-04-01", periods=6, freq="min", name="timestamp"),
     )
     messages = build_notifications(DataBundle(frame=frame, metadata={}), frame.index[-1])
-    assert [(m.timestamp.minute, m.status) for m in messages if m.channel == "Email"] == [(1, "Kuning"), (3, "Merah"), (5, "Merah")]
-    assert all(m.delivery == "Simulasi" for m in messages)
+    # Hanya kenaikan ke Merah yang dikirim; Kuning cukup tampil di dashboard.
+    assert [(m.timestamp.minute, m.status) for m in messages if m.channel == "Email"] == [(3, "Merah"), (5, "Merah")]
+    assert all(m.delivery == "Simulasi" for m in messages if m.channel == "WhatsApp Bot")
+    assert all(m.delivery in {"Belum dikonfigurasi", "Belum dikirim", "Terkirim", "Gagal"} for m in messages if m.channel == "Email")
+
+
+def test_red_episode_category_uses_historical_labels():
+    import pandas as pd
+
+    from app.services.alarm_service import classify_red_episode
+
+    index = pd.date_range("2020-04-01", periods=600, freq="min", name="timestamp")
+    frame = pd.DataFrame({"event_id": None, "official": False}, index=index)
+    frame.loc[index[100]:index[150], "event_id"] = "E02_F1"
+    frame.loc[index[100]:index[150], "official"] = True
+    frame.loc[index[400]:index[420], "event_id"] = "E03"
+    # Merah 30 menit sebelum kegagalan mulai: masih dalam margin 2 jam.
+    assert classify_red_episode(frame, index[70], index[80]) == ("Kegagalan resmi", ["E02_F1"])
+    assert classify_red_episode(frame, index[405], index[410]) == ("Kejadian kecil", ["E03"])
+    assert classify_red_episode(frame, index[200], index[210]) == ("Alarm palsu", [])
+
+
+def test_break_even_explains_when_roi_never_turns_negative():
+    from app.services.roi_service import break_even_points
+
+    rows = {row["parameter"]: row for row in break_even_points(dict(SCENARIOS["Dasar"]))}
+    # Biaya downtime saja sudah membuat reaktif lebih mahal, jadi biaya darurat berapa pun tidak membuat ROI negatif.
+    assert rows["biaya_perbaikan_darurat"]["titik_impas"] is None
+    assert rows["biaya_perbaikan_darurat"]["keterangan"] == "selalu_positif"
+    assert rows["biaya_inspeksi"]["keterangan"] == "impas"
+    zero_system = calculate({**SCENARIOS["Dasar"], "biaya_sistem": 0.0})
+    assert zero_system["roi_reactive"] is None
 
 
 def test_api_smoke_against_project_parquet_artifacts():
@@ -110,7 +140,10 @@ def test_api_smoke_against_project_parquet_artifacts():
     assert alarms.status_code == 200
     assert notifications.status_code == 200
     assert notifications.json()
-    assert all(item["delivery"] == "Simulasi" for item in notifications.json())
+    assert all(item["status"] == "Merah" for item in notifications.json())
+    assert all(item["delivery"] == "Simulasi" for item in notifications.json() if item["channel"] == "WhatsApp Bot")
+    red_alarms = [item for item in alarms.json() if item["highest_status"] == "Merah"]
+    assert all(item["category"] in {"Kegagalan resmi", "Kejadian kecil", "Alarm palsu"} for item in red_alarms)
 
     roi = client.post("/api/roi/calculate", json={"scenario": "Dasar", "costs": {"biaya_sistem": 1.25}})
     assert roi.status_code == 200

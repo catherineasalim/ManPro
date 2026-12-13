@@ -1,0 +1,13 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "restyle",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "custom",
+  "axes": "light/grotesk-sans/cool",
+  "signature": "kartu status mesin + pita status 24 jam",
+  "prompt": "dashboard pemeliharaan prediktif kompresor, light mode kaca putih biru",
+  "date": "2026-12-11"
+ }
+]

@@ -164,7 +164,7 @@ function AppShell() {
         <ReplayTimeline />
         <span className="simulation-note">Replay data historis, bukan sensor real-time</span>
       </header>
-      {(error || apiReady === false) && <div className="error-banner"><AlertTriangle size={17} /><span>{error ?? "Server belum siap. Jalankan backend FastAPI sesuai README dashboard."}</span></div>}
+      {(error || apiReady === false) && <div className="error-banner"><AlertTriangle size={17} /><span>{error ?? "Server belum siap. Jalankan backend FastAPI sesuai README."}</span></div>}
       <div className="page-content">
         <EndNotice />
         <Suspense fallback={<div className="loading-state"><span className="loader-dot" />Memuat halaman…</div>}>
